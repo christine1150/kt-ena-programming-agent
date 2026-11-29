@@ -10,6 +10,13 @@ const VERDICT_STYLE: Record<YtdGoalVerdict, string> = {
   미달: "bg-rose-50 text-rose-700",
 };
 
+// 순위 글씨 색(사용자 지시 2026-11-30): 목표보다 높으면 초록, 낮으면 붉은 계열, 목표 안팎(달성)·판정 없음은 기본 회색
+const RANK_TEXT_COLOR: Record<YtdGoalVerdict, string> = {
+  초과: "text-emerald-700",
+  달성: "text-zinc-600",
+  미달: "text-rose-700",
+};
+
 function fmtRating(v: number, code: string): string {
   const s = v.toFixed(code === "SKYUHD" ? 4 : 3);
   return parseFloat(s) === 0 ? "0" : s;
@@ -52,7 +59,7 @@ export default function YtdGoalCard({ briefing, themeColorByCode }: { briefing: 
               </span>
               <span className={`rounded px-1.5 text-[11px] font-semibold leading-5 ${VERDICT_STYLE[r.verdict]}`}>{r.verdict}</span>
               {rank && (
-                <span className="text-[11.5px] text-zinc-500">
+                <span className={`text-[11.5px] font-bold ${rankVerdict ? RANK_TEXT_COLOR[rankVerdict] : "text-zinc-500"}`}>
                   {rank}
                   {rankVerdict && <span className={`ml-1 rounded px-1 text-[10.5px] font-medium ${VERDICT_STYLE[rankVerdict]}`}>{rankVerdict}</span>}
                 </span>
