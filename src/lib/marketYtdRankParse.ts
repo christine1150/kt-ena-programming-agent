@@ -68,6 +68,38 @@ function parseNielsenExportSheet(rows: unknown[][], sheetName: string, dateFrom:
   return out;
 }
 
+/**
+ * 2026-11-30: 타깃 두 개가 한 시트에 좌우로 놓인 닐슨 내보내기("26년 연간 누적", 수도권 2049 = A~C열, National 유료방송가구 = E~G열).
+ * 각 블록 머리글: "변수값/지역/타깃/채널\그룹 일자" 줄이 블록 이름 열(B·F)에 있고, 순위는 그 왼쪽 열, 시청률은 오른쪽 열(기타)이다.
+ * 타깃 이름은 "타깃" 줄 값으로 정한다(가구 → 유료방송가구, 연령 20~49 구성 → 수도권2049) — 알 수 없으면 그 블록은 건너뛴다.
+ */
+function parseSideBySideSheet(rows: unknown[][], dateFrom: string, dateTo: string): MarketYtdRankRow[] {
+  const h = rows.findIndex((r, i) => i < 60 && r.some((c) => cellStr(c).startsWith("채널\\")));
+  if (h < 0) return [];
+  const out: MarketYtdRankRow[] = [];
+  for (let j = 0; j < rows[h].length; j++) {
+    if (!cellStr(rows[h][j]).startsWith("채널\\") || j < 1) continue;
+    let label = "";
+    let region = "";
+    for (let i = Math.max(0, h - 6); i < h; i++) {
+      const key = cellStr(rows[i][j]);
+      if (key === "타겟" || key === "타깃") label = cellStr(rows[i][j + 1]);
+      if (key === "지역") region = cellStr(rows[i][j + 1]);
+    }
+    const targetLabel = label.startsWith("유료방송가구") ? "유료방송가구" : /연령\(20 - 24/.test(label) && /연령\(40 - 44, 45 - 49\)/.test(label) && /수도권/.test(region) ? "수도권2049" : null;
+    if (!targetLabel) continue;
+    for (const r of rows.slice(h + 1)) {
+      const rank = parseInt(cellStr(r[j - 1]), 10);
+      const name = cellStr(r[j]);
+      const rating = parseFloat(cellStr(r[j + 1]));
+      if (!name || Number.isNaN(rank)) break;
+      if (Number.isNaN(rating)) continue;
+      out.push({ targetLabel, channelName: name, rank, rating, dateFrom, dateTo });
+    }
+  }
+  return out;
+}
+
 function parseSheet(rows: unknown[][], sheetName: string): MarketYtdRankRow[] {
   if (rows.length < 4) throw new Error("파일 구조를 인식할 수 없습니다(행이 너무 적음).");
 
@@ -115,6 +147,8 @@ function parseSheet(rows: unknown[][], sheetName: string): MarketYtdRankRow[] {
   if (headerRowIdx === -1 || blocks.length === 0) {
     const exported = parseNielsenExportSheet(rows, sheetName, dateFrom, dateTo);
     if (exported.length > 0) return exported;
+    const sideBySide = parseSideBySideSheet(rows, dateFrom, dateTo);
+    if (sideBySide.length > 0) return sideBySide;
     throw new Error("헤더(순위/채널/OO시청률)를 찾을 수 없습니다.");
   }
 
