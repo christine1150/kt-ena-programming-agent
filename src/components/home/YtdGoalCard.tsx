@@ -27,12 +27,15 @@ function md(date: string): string {
   return `${parseInt(m, 10)}/${parseInt(d, 10)}`;
 }
 
-function rankText(r: YtdGoalRow): string | null {
-  if (r.peer) return `UHD 경쟁 ${r.peer.total}개 중 ${r.peer.rank}위(목표 ${r.peer.targetRank}위)`;
-  if (r.ytdRank !== null && r.targetRankNum !== null) return `누적 ${r.ytdRank}위(목표 ${r.targetRankNum}위)`;
-  if (r.ytdRank !== null) return `누적 ${r.ytdRank}위`;
+/** 순위 문구를 앞글·달성 순위("7위")·뒷글로 나눈다 — 달성 순위만 볼드·색을 입히려는 것(사용자 지시 2026-11-30) */
+function rankParts(r: YtdGoalRow): { pre: string; rank: string; post: string } | null {
+  if (r.peer) return { pre: `UHD 경쟁 ${r.peer.total}개 중 `, rank: `${r.peer.rank}위`, post: `(목표 ${r.peer.targetRank}위)` };
+  if (r.ytdRank !== null && r.targetRankNum !== null) return { pre: "누적 ", rank: `${r.ytdRank}위`, post: `(목표 ${r.targetRankNum}위)` };
+  if (r.ytdRank !== null) return { pre: "누적 ", rank: `${r.ytdRank}위`, post: "" };
   return null;
 }
+
+const BADGE = "ml-1.5 rounded px-1.5 text-[11px] font-semibold leading-5";
 
 export default function YtdGoalCard({ briefing, themeColorByCode }: { briefing: YtdGoalBriefing; themeColorByCode: Map<string, string | null> }) {
   return (
@@ -45,25 +48,30 @@ export default function YtdGoalCard({ briefing, themeColorByCode }: { briefing: 
       </div>
       <ul className="mt-3 divide-y divide-zinc-100">
         {briefing.rows.map((r) => {
-          const rank = rankText(r);
+          const rank = rankParts(r);
           const rankVerdict = r.peer ? r.peerVerdict : r.rankVerdict;
+          // 항목별 열 맞춤(2026-11-30): 채널 · 타깃 · 순위 · 시청률 네 칸을 넓은 화면에서 고정 폭 격자로 정렬(좁은 화면은 줄바꿈)
           return (
-            <li key={r.code} className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 py-1.5 text-[12.5px]">
-              <span className="w-24 shrink-0 font-bold" style={{ color: themeColorByCode.get(r.code) ?? "#3f3f46" }}>
+            <li key={r.code} className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 py-1.5 text-[12.5px] sm:grid sm:grid-cols-[6rem_5.5rem_19rem_minmax(0,1fr)] sm:gap-x-3">
+              <span className="w-24 shrink-0 font-bold sm:w-auto" style={{ color: themeColorByCode.get(r.code) ?? "#3f3f46" }}>
                 {r.name}
               </span>
               <span className="text-[11px] text-zinc-400">{r.targetLabel}</span>
-              <span className="tabular-nums text-zinc-800">
-                누적 <b className="font-semibold">{fmtRating(r.ytdRating, r.code)}</b> / 목표 {fmtRating(r.targetRating, r.code)}
-                <span className="ml-1 text-zinc-500">({r.achievementPct.toFixed(1)}%)</span>
+              <span className="text-[12px] text-zinc-500">
+                {rank && (
+                  <>
+                    {rank.pre}
+                    <b className={`text-[13px] font-bold ${rankVerdict ? RANK_TEXT_COLOR[rankVerdict] : "text-zinc-700"}`}>{rank.rank}</b>
+                    {rank.post}
+                    {rankVerdict && <span className={`${BADGE} ${VERDICT_STYLE[rankVerdict]}`}>{rankVerdict}</span>}
+                  </>
+                )}
               </span>
-              <span className={`rounded px-1.5 text-[11px] font-semibold leading-5 ${VERDICT_STYLE[r.verdict]}`}>{r.verdict}</span>
-              {rank && (
-                <span className={`text-[11.5px] font-bold ${rankVerdict ? RANK_TEXT_COLOR[rankVerdict] : "text-zinc-500"}`}>
-                  {rank}
-                  {rankVerdict && <span className={`ml-1 rounded px-1 text-[10.5px] font-medium ${VERDICT_STYLE[rankVerdict]}`}>{rankVerdict}</span>}
-                </span>
-              )}
+              <span className="tabular-nums text-zinc-800">
+                누적 {fmtRating(r.ytdRating, r.code)} / 목표 {fmtRating(r.targetRating, r.code)}
+                <span className="ml-1 text-zinc-500">({r.achievementPct.toFixed(1)}%)</span>
+                <span className={`${BADGE} ${VERDICT_STYLE[r.verdict]}`}>{r.verdict}</span>
+              </span>
             </li>
           );
         })}
