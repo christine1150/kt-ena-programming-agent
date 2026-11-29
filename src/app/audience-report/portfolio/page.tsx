@@ -12,7 +12,7 @@ import { ReportError, ReportLoading, useSnapshotReport } from "@/components/audi
 import type { PortfolioReportDocument, PortfolioDeepCompare } from "@/lib/audienceReport/portfolioModel";
 import { formatRating } from "@/lib/audienceReport/format";
 import { CONCENTRATION_METHOD, GROUP_METRIC_METHOD, PIPELINE_RATIO_LABEL, pipelineView } from "@/lib/audienceReport/portfolioDecisions";
-import { PeerScatterChart, PipelineStepChart, ChannelHourHeatmap, TrendSparkline, SlotOverlapTable } from "@/components/audienceReport/portfolioCharts";
+import { PeerScatterChart, PipelineStepChart, ChannelHourHeatmap, TrendSparkline } from "@/components/audienceReport/portfolioCharts";
 
 /**
  * W절(2026-09-10) — 채널 간 주요시간 활용도 비교.
@@ -371,10 +371,6 @@ function PortfolioReportPageInner() {
             </li>
           ))}
         </ul>
-      </Section>
-
-      <Section title="07 슬롯 중복 점검(요일·시간대)">
-        <SlotOverlapTable rows={report.slotOverlap} />
       </Section>
 
       <Section title="08 skyUHD 섹션">

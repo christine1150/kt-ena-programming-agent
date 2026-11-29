@@ -164,7 +164,7 @@ async function main() {
     check("파이프라인 표는 '유지율'이 아니라 '원 채널 대비 재방 시청률 비율'로 표기하고 한계를 덧붙인다", all.includes("원 채널 대비 재방 시청률 비율") && !/"유지율"/.test(all) && (all.includes("유지율이 아닙니다") || all.includes("유지율이 아님")));
     check("그룹 지표 정의와 가중 없음이 문서에 있다", all.includes("단순평균") && all.includes("합산하지 않음"));
     check("채널 정책(미설정)·집중도·권리 읽기 실패가 문서에 정직하게 나온다", all.includes("미설정(운영정책 입력 전)") && all.includes("집중도") && all.includes("확인하지 못함"));
-    check("슬롯 중복 표에 구분 열이 있고 오류로 제거하지 않는다는 안내가 있다", all.includes("확인 필요") && (all.includes("오류로 제거하지 않으며") || all.includes("오류로 제거하지 않고") || all.includes("오류로 제거하지 않음")));
+    check("슬롯 중복 점검은 보고서에서 뺐다(사용자 지시 2026-11-29)", !all.includes("슬롯 중복") && !all.includes("의도·권리 제약 미확인"));
     check("skyUHD는 채널 집계와 프로그램 상세 일수를 따로 쓴다", all.includes("채널 집계 7/7일") && all.includes("프로그램 상세·시간대(수기 자료) 2/7일"));
     check("TOP 3 ACTIONS는 기존 priorityScore 정렬을 그대로 유지한다(ENA Drama가 첫 채널)", (() => { const sec = flat.sections.find((s) => s.title.startsWith("09"))!; const first = (sec.blocks.find((b) => b.kind === "bullets") as { items: string[] }).items[0]; return first.startsWith("[ENA_DRAMA]"); })());
     check("Group A와 B는 같은 표에 섞이지 않는다(02a/02b 분리 유지)", titles.includes("02a Peer 비교 — Group A") && titles.includes("02b Peer 비교 — Group B"));

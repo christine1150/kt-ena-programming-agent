@@ -179,17 +179,6 @@ export function flattenPortfolioReport(doc: PortfolioReportDocument): FlatReport
         : [{ kind: "note", text: "채널별 고유 기회 신호가 없습니다" }],
   });
 
-  sections.push({
-    key: "slot_overlap", title: "07 슬롯 중복 점검(요일·시간대)",
-    blocks:
-      doc.slotOverlap.length > 0
-        ? [
-            { kind: "table", headers: ["요일", "시간", "프로그램", "채널", "구분"], rows: doc.slotOverlap.map((r) => [r.dowLabel, `${r.hour}시`, r.canonicalName, r.channelCodes.join(", "), r.intentLabel ?? "—"]) },
-            { kind: "note", text: "같은 요일·시간대의 같은 프로그램 겹침입니다. 의도된 공동 편성은 오류로 제거하지 않으며, 실제 겹침 분·타깃·권리 제약은 채널 화면과 편성안 화면에서 확인합니다." },
-          ]
-        : [{ kind: "note", text: "관찰된 편성 중복이 없습니다" }],
-  });
-
   if (doc.groupB.skyUhd) {
     const s = doc.groupB.skyUhd;
     sections.push({

@@ -53,9 +53,9 @@ const CHANNEL_BODY: Record<ReportCadence, SectionKey[]> = {
 
 const PORTFOLIO_BODY: Record<ReportCadence, SectionKey[]> = {
   daily: ["ai_summary", "exec_decisions", "one_liner", "top_actions", "rights", "assumptions"],
-  weekly: ["ai_summary", "exec_decisions", "one_liner", "peer_a", "peer_b", "common_pattern", "opportunities", "prime_compare", "slot_overlap", "rights", "assumptions"],
+  weekly: ["ai_summary", "exec_decisions", "one_liner", "peer_a", "peer_b", "common_pattern", "opportunities", "prime_compare", "rights", "assumptions"],
   monthly: ["ai_summary", "exec_decisions", "one_liner", "policies", "concentration", "pipeline", "rights", "purchase_review", "top_actions", "assumptions"],
-  period: ["ai_summary", "exec_decisions", "one_liner", "peer_a", "peer_b", "common_pattern", "opportunities", "prime_compare", "slot_overlap", "rights", "assumptions"],
+  period: ["ai_summary", "exec_decisions", "one_liner", "peer_a", "peer_b", "common_pattern", "opportunities", "prime_compare", "rights", "assumptions"],
 };
 
 /** 본문 표 행 수 상한 — 넘으면 본문에는 앞부분만 두고 전체는 부록에 둔다(일간은 더 짧게). */
@@ -102,7 +102,6 @@ const SECTION_META: Partial<Record<SectionKey, { unit: string; source: string; c
   prime_compare: { unit: "시청률 %, 비중 %, 배율 배", source: NIELSEN },
   concentration: { unit: "비중 %, 프로그램 수 개", source: NIELSEN },
   pipeline: { unit: "시청률 %, 비율 %", source: NIELSEN },
-  slot_overlap: { unit: "겹침 건", source: "편성 자료(자체 점검)" },
   skyuhd: { unit: "시청률 %, 편성 회", source: "skyUHD 수기 누적 파일" },
   rights: { unit: "권리 건, 남은 일수 일", source: "Avail 권리 파일(운영자 입력)" },
   channel_rights: { unit: "권리 건, 남은 일수 일", source: "Avail 권리 파일(운영자 입력)" },

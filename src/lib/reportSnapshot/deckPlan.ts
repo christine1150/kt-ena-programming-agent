@@ -324,10 +324,6 @@ export function planPortfolioDeck(model: ReportModel, doc: PortfolioReportDocume
     const charts = (findSection(model, "prime_compare")?.blocks ?? []).filter((b) => b.kind === "chart");
     const bullets: string[] = [];
     if (dc.observations.length > 0) bullets.push(...dc.observations.slice(0, 3));
-    if (doc.slotOverlap.length > 0) {
-      const check = doc.slotOverlap.filter((r) => r.intent === "needs_check").length;
-      bullets.push(`같은 요일·시간대에 같은 프로그램이 겹친 편성 ${doc.slotOverlap.length}건(확인 필요 ${check}건) — 의도된 동시 편성은 오류로 보지 않음`);
-    }
     bullets.push("경쟁 채널과의 동시간대 비교는 채널 보고서에서 확인(종합 문서에는 경쟁 채널 값이 없음)");
     if (charts.length > 0 || bullets.length > 1) {
       const head = bA || bB ? `주요시간 활용: ${bA ? `Group A는 ${bA.channelName} ${bA.primeRatio}배` : "Group A 비교 불가"}, ${bB ? `Group B는 ${bB.channelName} ${bB.primeRatio}배` : "Group B 비교 불가"}` : "주요시간 활용도를 비교할 요일×시간대 자료가 부족함";
@@ -384,7 +380,7 @@ export function planPortfolioDeck(model: ReportModel, doc: PortfolioReportDocume
   if (limits && limits.blocks.length > 0) content("전제·한계 — 이 보고서가 말하지 않는 것", limits.blocks);
 
   // 부록 — 상세 표(본문 장에서 이미 다룬 요약·결정은 제외)
-  const order: SectionKey[] = ["top_actions", "peer_a", "peer_b", "prime_compare", "pipeline", "slot_overlap", "rights", "policies", "concentration", "skyuhd", "purchase_review", "opportunities", "common_pattern", "method_notes"];
+  const order: SectionKey[] = ["top_actions", "peer_a", "peer_b", "prime_compare", "pipeline", "rights", "policies", "concentration", "skyuhd", "purchase_review", "opportunities", "common_pattern", "method_notes"];
   const skip = new Set<SectionKey>(["ai_summary", "exec_decisions", "one_liner", "assumptions"]);
   const fullKeys = new Set(model.appendix.filter((x) => x.title.endsWith("(전체)")).map((x) => x.key));
   const all = [...model.body.filter((x) => !fullKeys.has(x.key)), ...model.appendix].filter((x) => !skip.has(x.key));
