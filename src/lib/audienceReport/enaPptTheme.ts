@@ -29,7 +29,7 @@ import {
   GRAY_600,
   GRAY_800,
   GRAY_900,
-  SUCCESS,
+  UP,
   DANGER,
   tint,
   mix,
@@ -368,7 +368,7 @@ export function addKpiCards(slide: PptSlide, cards: EnaKpiCard[], theme: EnaDeck
       valign: "middle",
     });
     if (card.delta) {
-      const deltaColor = isBrand ? tint(theme.accent, 0.75) : card.dir === "up" ? SUCCESS : card.dir === "down" ? DANGER : GRAY_500;
+      const deltaColor = isBrand ? tint(theme.accent, 0.75) : card.dir === "up" ? UP : card.dir === "down" ? DANGER : GRAY_500; // 상승 파랑·하락 빨강(2026-11-29)
       slide.addText(card.delta, {
         x: x + px(24), y: y + px(108), w: cardW - px(48), h: px(24),
         fontFace: FONT_BOLD, fontSize: ptSize(15), color: deltaColor, valign: "middle",

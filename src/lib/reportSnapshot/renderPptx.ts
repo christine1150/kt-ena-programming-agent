@@ -3,10 +3,11 @@
 // 차트는 PowerPoint 기본 차트(편집 가능)로 넣고, 값이 없는 범주는 0으로 그리지 않고 빼서 캡션에 밝힌다.
 // 모든 장 아래에는 스냅샷 ID·분석일·생성 시각을 작게 적어 어느 보고서의 장인지 알 수 있게 한다.
 import PptxGenJS from "pptxgenjs";
-import type { DocBlock } from "@/lib/audienceReport/reportFlatten";
+import JSZip from "jszip";
+import type { ChartTone, DocBlock } from "@/lib/audienceReport/reportFlatten";
 import * as ena from "@/lib/audienceReport/enaPptTheme";
 import type { DeckPlan, DeckSlide } from "./deckPlan";
-import { chartSeries, columnShares, isNumericText, metaCaption, metaFlags, displayWidth } from "./renderCommon";
+import { cellEmphasis, chartSeries, columnShares, emphasisRuns, isNumericText, metaCaption, metaFlags, displayWidth, referenceCaption } from "./renderCommon";
 
 type PptSlide = ReturnType<PptxGenJS["addSlide"]>;
 
@@ -33,16 +34,34 @@ interface Placed {
   draw: (y: number) => void;
 }
 
-function planText(s: PptSlide, b: Extract<DocBlock, { kind: "text" }>, pt: number): Placed {
+const toneColor = (t: "up" | "down" | undefined): string => (t === "up" ? ena.UP : t === "down" ? ena.DOWN : ena.GRAY_800);
+
+/** 문장 하나를 강조 구간(상승 파랑·하락 빨강·주력 굵게)으로 나눈 text run 목록. 이어 붙이면 원문과 같다. */
+function runsOf(text: string, pt: number, boldTerms: readonly string[], first?: Record<string, unknown>, last?: Record<string, unknown>) {
+  const runs = emphasisRuns(text, boldTerms);
+  return runs.map((r, i) => ({
+    text: r.text,
+    options: {
+      fontSize: pt,
+      // 굵기는 KT Flow Bold 글꼴로(합성 볼드 금지 — ena-design 규칙, 표 머리 등 기존 강조와 같은 방식)
+      fontFace: r.bold ? ena.FONT_BOLD : ena.FONT_MEDIUM,
+      color: toneColor(r.tone),
+      ...(i === 0 ? first : {}),
+      ...(i === runs.length - 1 ? last : {}),
+    },
+  }));
+}
+
+function planText(s: PptSlide, b: Extract<DocBlock, { kind: "text" }>, pt: number, boldTerms: readonly string[]): Placed {
   const lines = estLines(b.text, ena.BODY_W, pt);
   const h = lines * pt * 1.4 / 72 + 0.08;
   return {
     h,
-    draw: (y) => s.addText(b.text, { x: ena.BODY_X, y, w: ena.BODY_W, h, fontFace: ena.FONT_MEDIUM, fontSize: pt, color: ena.GRAY_800, lineSpacingMultiple: 1.3, valign: "top" }),
+    draw: (y) => s.addText(runsOf(b.text, pt, boldTerms) as never, { x: ena.BODY_X, y, w: ena.BODY_W, h, fontFace: ena.FONT_MEDIUM, fontSize: pt, color: ena.GRAY_800, lineSpacingMultiple: 1.3, valign: "top" }),
   };
 }
 
-function planBullets(s: PptSlide, b: Extract<DocBlock, { kind: "bullets" }>, pt: number): Placed {
+function planBullets(s: PptSlide, b: Extract<DocBlock, { kind: "bullets" }>, pt: number, boldTerms: readonly string[]): Placed {
   const w = ena.BODY_W - 0.2;
   const lines = b.items.reduce((n, t) => n + estLines(t, w, pt), 0);
   const h = lines * pt * 1.4 / 72 + b.items.length * 0.05 + 0.06;
@@ -50,7 +69,8 @@ function planBullets(s: PptSlide, b: Extract<DocBlock, { kind: "bullets" }>, pt:
     h,
     draw: (y) =>
       s.addText(
-        b.items.map((t) => ({ text: t, options: { bullet: { characterCode: "2022" }, fontSize: pt, color: ena.GRAY_800, breakLine: true, fontFace: ena.FONT_MEDIUM, paraSpaceAfter: 3 } })),
+        // 글머리표는 항목의 첫 구간에만(구간마다 붙이면 문단이 쪼개진다), 줄바꿈은 마지막 구간에만
+        b.items.flatMap((t) => runsOf(t, pt, boldTerms, { bullet: { characterCode: "2022" }, paraSpaceAfter: 3 }, { breakLine: true })) as never,
         { x: ena.BODY_X, y, w: ena.BODY_W, h, valign: "top", lineSpacingMultiple: 1.25 }
       ),
   };
@@ -81,7 +101,7 @@ function captionHeight(meta: Parameters<typeof metaCaption>[0]): number {
   return flags.length * 0.2 + (cap ? estLines(cap, ena.BODY_W, 7.5) * 7.5 * 1.35 / 72 + 0.04 : 0);
 }
 
-function planTable(s: PptSlide, b: Extract<DocBlock, { kind: "table" }>, maxPt: number): Placed {
+function planTable(s: PptSlide, b: Extract<DocBlock, { kind: "table" }>, maxPt: number, boldTerms: readonly string[]): Placed {
   const shares = columnShares(b.headers, b.rows, { min: 12, max: 40 });
   const colW = shares.map((x) => x * ena.BODY_W);
   const fontPt = Math.min(maxPt, b.headers.length >= 6 || b.rows.length > 7 ? 8 : 9);
@@ -92,7 +112,13 @@ function planTable(s: PptSlide, b: Extract<DocBlock, { kind: "table" }>, maxPt: 
     h: h + captionHeight(b.meta),
     draw: (y) => {
       const header = b.headers.map((x) => ena.enaTableHeaderCell(x));
-      const body = b.rows.map((r) => b.headers.map((_, i) => ({ text: r[i] ?? "—", options: { color: ena.GRAY_800, fontFace: ena.FONT_MEDIUM, align: isNumericText(r[i] ?? "") ? ("right" as const) : ("left" as const) } })));
+      const body = b.rows.map((r) =>
+        b.headers.map((_, i) => {
+          const t = r[i] ?? "—";
+          const e = cellEmphasis(t, boldTerms);
+          return { text: t, options: { color: toneColor(e.tone), fontFace: e.bold ? ena.FONT_BOLD : ena.FONT_MEDIUM, align: isNumericText(t) ? ("right" as const) : ("left" as const) } };
+        })
+      );
       s.addTable([header, ...body] as never, {
         x: ena.BODY_X,
         y,
@@ -132,16 +158,14 @@ function drawChart(pres: PptxGenJS, s: PptSlide, b: Extract<DocBlock, { kind: "c
   }
   const fmt = b.decimals > 0 ? `0.${"0".repeat(b.decimals)}` : "0";
   const hasNeg = series.values.some((v) => v < 0);
-  const opts: Record<string, unknown> = {
+  const toned = series.tones.some((t) => t !== null);
+  const toneHex = (t: ChartTone | null) => (t === "up" ? ena.UP : t === "down" ? ena.DOWN : t === "muted" ? ena.GRAY_400 : theme.accent);
+  const base: Record<string, unknown> = {
     ...ena.enaChartBase(),
     x,
     y: y + 0.26,
     w,
     h: h - 0.26 - 0.4,
-    barDir: "col",
-    barGapWidthPct: 60,
-    chartColors: [theme.accent],
-    showValue: true,
     dataLabelFontFace: ena.FONT_MEDIUM,
     dataLabelFontSize: 8,
     dataLabelColor: ena.GRAY_800,
@@ -149,15 +173,32 @@ function drawChart(pres: PptxGenJS, s: PptSlide, b: Extract<DocBlock, { kind: "c
     valAxisLabelFormatCode: fmt,
     catAxisLabelFontSize: 8,
     valAxisLabelFontSize: 8,
-    ...(hasNeg ? { invertedColors: [ena.DANGER] } : {}),
   };
-  s.addChart("bar", [{ name: b.title, labels: series.categories, values: series.values }], opts as never);
+  const data = [{ name: b.title, labels: series.categories, values: series.values }];
+  if (b.shape === "line") {
+    // 일별 추이 — 점이 많아 값 라벨은 끄고 선과 축만(값은 표·캡션으로)
+    s.addChart("line", data, { ...base, chartColors: [theme.accent], lineSize: 2, lineDataSymbol: "circle", lineDataSymbolSize: 4, showValue: false } as never);
+  } else {
+    const horizontal = b.shape === "bar";
+    const opts: Record<string, unknown> = {
+      ...base,
+      barDir: horizontal ? "bar" : "col",
+      // 가로 막대는 첫 범주가 맨 위에 오도록 범주 축을 뒤집는다
+      ...(horizontal ? { catAxisOrientation: "maxMin", catAxisLabelFrequency: 1, catAxisLabelFontSize: series.categories.length > 8 ? 7 : 8 } : {}),
+      barGapWidthPct: horizontal ? 45 : 60,
+      // 막대별 색(상승 파랑·하락 빨강·채널색·회색) — 한 계열에 색 배열을 주면 막대마다 색이 들어간다
+      chartColors: toned ? series.tones.map(toneHex) : [theme.accent],
+      showValue: true,
+      ...(!toned && hasNeg ? { invertedColors: [ena.DANGER] } : {}),
+    };
+    s.addChart("bar", data, opts as never);
+  }
   const note = series.missing.length > 0 ? `※ 값 없음(그리지 않음): ${series.missing.join(", ")}` : "";
-  const cap = [note, metaCaption(b.meta)].filter(Boolean).join("  ");
+  const cap = [referenceCaption(b), note, metaCaption(b.meta)].filter(Boolean).join("  ");
   if (cap) s.addText(cap, { x, y: y + h - 0.38, w, h: 0.38, fontFace: ena.FONT_MEDIUM, fontSize: 7, color: ena.GRAY_500, valign: "top" });
 }
 
-function renderContent(pres: PptxGenJS, theme: ena.EnaDeckTheme, slide: Extract<DeckSlide, { kind: "content" }>): void {
+function renderContent(pres: PptxGenJS, theme: ena.EnaDeckTheme, slide: Extract<DeckSlide, { kind: "content" }>, boldTerms: readonly string[]): void {
   const s = ena.addContentSlide(pres, theme, slide.appendix ? `${slide.eyebrow} · 부록` : slide.eyebrow, slide.title, { titlePx: titlePxFor(slide.title) });
   if (slide.caption) ena.addCaption(s, slide.caption, ena.CONTENT_Y - ena.px(30));
 
@@ -178,11 +219,11 @@ function renderContent(pres: PptxGenJS, theme: ena.EnaDeckTheme, slide: Extract<
     rest.map((bl): Placed => {
       switch (bl.kind) {
         case "text":
-          return planText(s, bl, t.text);
+          return planText(s, bl, t.text, boldTerms);
         case "bullets":
-          return planBullets(s, bl, t.text);
+          return planBullets(s, bl, t.text, boldTerms);
         case "table":
-          return planTable(s, bl, t.table);
+          return planTable(s, bl, t.table, boldTerms);
         case "kpi":
           return planKpi(s, bl, theme);
         default:
@@ -198,7 +239,9 @@ function renderContent(pres: PptxGenJS, theme: ena.EnaDeckTheme, slide: Extract<
   const restH = placed.reduce((a2, p) => a2 + p.h + GAP, 0);
   let y = TOP;
   if (charts.length > 0) {
-    const chartH = rest.length > 0 ? Math.max(1.5, Math.min(2.2, avail - restH - 0.08)) : avail - 0.05;
+    // 가로 막대는 범주(프로그램 이름)마다 한 줄이 필요해 남는 높이를 모두 쓴다(이름이 건너뛰어 표시되지 않게)
+    const tall = charts.some((c) => c.shape === "bar");
+    const chartH = rest.length > 0 ? Math.max(1.5, tall ? avail - restH - 0.08 : Math.min(2.2, avail - restH - 0.08)) : avail - 0.05;
     const gap = 0.2;
     const w = charts.length === 1 ? ena.BODY_W : (ena.BODY_W - gap) / 2;
     charts.slice(0, 2).forEach((c, i) => drawChart(pres, s, c, theme, ena.BODY_X + i * (w + gap), y, w, chartH));
@@ -231,9 +274,30 @@ export async function renderDeckPptx(plan: DeckPlan): Promise<Buffer> {
     } else if (slide.kind === "eod") {
       ena.addEodSlide(pres, theme);
     } else {
-      renderContent(pres, theme, slide);
+      renderContent(pres, theme, slide, plan.emphasis?.boldTerms ?? []);
     }
   }
-  return (await pres.write({ outputType: "nodebuffer" })) as Buffer;
+  const raw = (await pres.write({ outputType: "nodebuffer" })) as Buffer;
+  return stripExtraParagraphProps(raw);
+}
+
+/**
+ * pptxgenjs는 한 문단에 글자 구간(run)이 여럿이면 구간마다 <a:pPr>를 다시 적는다. 문단 속성은 문단 맨 앞에 한 번만
+ * 올 수 있어(OOXML 스키마) PowerPoint가 '복구'를 묻거나 글머리표가 어긋날 수 있다 — run 뒤에 붙은 pPr만 걷어낸다.
+ */
+export async function stripExtraParagraphProps(buf: Buffer): Promise<Buffer> {
+  const zip = await JSZip.loadAsync(buf);
+  const names = Object.keys(zip.files).filter((n) => /^ppt\/slides\/slide\d+\.xml$/.test(n));
+  let changed = false;
+  for (const n of names) {
+    const xml = await zip.files[n].async("string");
+    const fixed = xml.replace(/(<\/a:r>)<a:pPr\b[^>]*?(?:\/>|>[\s\S]*?<\/a:pPr>)/g, "$1");
+    if (fixed !== xml) {
+      zip.file(n, fixed);
+      changed = true;
+    }
+  }
+  if (!changed) return buf;
+  return (await zip.generateAsync({ type: "nodebuffer", compression: "DEFLATE" })) as Buffer;
 }
 

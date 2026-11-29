@@ -252,15 +252,16 @@ export const SLIDES: Slide[] = [
     lines: [{ who: "편성 비서", text: "보고 있던 화면 그대로 Word·PPT로 뽑아 드릴게요." }],
   },
   {
-    // 7채널 종합 보고서: Word 미리보기 화면 = 월누계 vs 전월 같은 일수(mom), PPT 미리보기 = 연누계 vs 전년 같은 기간(yoy)
-    kind: "live", scene: S7, title: "보고서 › 7채널 지난달 대비 이번달 (Word)", point: "Word 다운로드 · PDF 저장 — 지난달과 같은 기간 비교",
-    url: "/audience-report/portfolio?preset=mom", fallback: "report.png", cat: "live-cat-briefcase.webp", capture: false,
-    notes: "7채널 종합 보고서의 Word 미리보기(월누계 vs 전월 같은 일수). 처음 만들 때 30초~1분 걸림 — 발표 전에 'P'로 미리 불러 두기. 위쪽 'Word 다운로드'·'문서 보기·PDF 저장'.",
+    // 채널 보고서 2종(2026-11-29 사용자 지시로 7채널 종합 → 채널 보고서로 교체):
+    // Word 쪽 = ENA Drama 연누계 vs 전년 같은 기간(yoy), PPT 쪽 = ENA Story 월누계 vs 전월 같은 일수(mom)
+    kind: "live", scene: S7, title: "보고서 › ENA Drama 작년 대비 올해 (Word)", point: "Word 다운로드 · PDF 저장 — 올해 1월부터 오늘까지 vs 작년 같은 기간",
+    url: "/audience-report/ENA_DRAMA?preset=yoy", fallback: "report-drama-yoy.png", cat: "live-cat-briefcase.webp", capture: false,
+    notes: "ENA Drama 채널 보고서(연누계 vs 전년 같은 기간). 처음 만들 때 30초~1분 걸림 — 발표 전에 'P'로 미리 불러 두기. 위쪽 'Word 다운로드'·'문서 보기·PDF 저장'.",
   },
   {
-    kind: "live", scene: S7, title: "보고서 › 7채널 작년 대비 올해 (PPT)", point: "PPT 미리보기 — 올해 1월부터 오늘까지 vs 작년 같은 기간",
-    url: "/audience-report/portfolio/deck?preset=yoy", fallback: "report-yoy.png", cat: "live-cat-briefcase.webp", capture: false, only15: true,
-    notes: "7채널 종합 PPT 미리보기(연누계 vs 전년 같은 기간). 처음 만들 때 30초~1분 걸림 — 'P'로 미리 불러 두기. 슬라이드를 넘겨 가며 보여 주고, 위쪽 버튼으로 PPT 다운로드.",
+    kind: "live", scene: S7, title: "보고서 › ENA Story 지난달 대비 이번달 (PPT)", point: "PPT 미리보기 — 이번 달 누계 vs 지난달 같은 일수, 상승 파랑·하락 빨강",
+    url: "/audience-report/ENA_STORY/deck?preset=mom", fallback: "report-story-mom.png", cat: "live-cat-briefcase.webp", capture: false, only15: true,
+    notes: "ENA Story 채널 PPT 미리보기(월누계 vs 전월 같은 일수). 처음 만들 때 30초~1분 걸림 — 'P'로 미리 불러 두기. 상승은 파랑·하락은 빨강, 평균 이상 주력·상승 작품은 굵게, 그래프로 정리. 위쪽 버튼으로 PPT 다운로드.",
   },
   {
     kind: "comic", scene: S7, step: "happy", imgs: ["s7-happy.webp"],

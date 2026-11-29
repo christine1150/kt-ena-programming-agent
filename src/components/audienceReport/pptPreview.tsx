@@ -13,6 +13,7 @@
 import type { DeckPlan, DeckSlide } from "@/lib/reportSnapshot/deckPlan";
 import type { PublicSnapshot } from "@/lib/reportSnapshot/types";
 import { ChartBars, DownloadButton, MetaCaption, SnapshotBar } from "./snapshotUi";
+import { cellEmphasis, emphasisRuns } from "@/lib/reportSnapshot/renderCommon";
 import type { DocBlock } from "@/lib/audienceReport/reportFlatten";
 import {
   resolveAccent,
@@ -20,8 +21,8 @@ import {
   resolveSlogan,
   resolveEodSlogan,
   tint,
-  SUCCESS,
-  DANGER,
+  UP,
+  DOWN,
   GRAY_900,
 } from "@/lib/audienceReport/enaColorTokens";
 
@@ -82,18 +83,41 @@ function SlideTitle({ children }: { children: React.ReactNode }) {
   );
 }
 
+/** 문장 강조 — .pptx와 같은 규칙(renderCommon.emphasisRuns): 상승 파랑·하락 빨강, 주력·상승 작품 이름은 굵게 */
+function Emph({ text, boldTerms }: { text: string; boldTerms: readonly string[] }) {
+  return (
+    <>
+      {emphasisRuns(text, boldTerms).map((r, i) =>
+        r.tone || r.bold ? (
+          <span key={i} className={r.bold ? "font-ktflow-bold" : undefined} style={r.tone ? { color: hex(r.tone === "up" ? UP : DOWN) } : undefined}>
+            {r.text}
+          </span>
+        ) : (
+          <span key={i}>{r.text}</span>
+        )
+      )}
+    </>
+  );
+}
+
 /** accent는 CSS용(`#` 포함), accentBare는 enaColorTokens 계산용(`#` 없는 6자리) — 두 표기를 섞지 않는다. */
-function BlockView({ block, accent, accentBare }: { block: DocBlock; accent: string; accentBare: string }) {
+function BlockView({ block, accent, accentBare, boldTerms }: { block: DocBlock; accent: string; accentBare: string; boldTerms: readonly string[] }) {
   switch (block.kind) {
     case "text":
-      return <p className="whitespace-pre-line text-sm leading-relaxed text-neutral-800 sm:text-base">{block.text}</p>;
+      return (
+        <p className="whitespace-pre-line text-sm leading-relaxed text-neutral-800 sm:text-base">
+          <Emph text={block.text} boldTerms={boldTerms} />
+        </p>
+      );
     case "bullets":
       return (
         <ul className="space-y-1.5 text-sm leading-relaxed text-neutral-800 sm:text-base">
           {block.items.map((t, i) => (
             <li key={i} className="flex gap-2">
               <span className="mt-2.5 h-1 w-1 shrink-0 rounded-full" style={{ backgroundColor: accent }} />
-              <span>{t}</span>
+              <span>
+                <Emph text={t} boldTerms={boldTerms} />
+              </span>
             </li>
           ))}
         </ul>
@@ -108,7 +132,7 @@ function BlockView({ block, accent, accentBare }: { block: DocBlock; accent: str
               <div key={ri} className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 {row.map((k, i) => {
                   const brand = i === 0;
-                  const deltaColor = brand ? hex(tint(accentBare, 0.75)) : k.dir === "up" ? hex(SUCCESS) : k.dir === "down" ? hex(DANGER) : "#7C7C8C";
+                  const deltaColor = brand ? hex(tint(accentBare, 0.75)) : k.dir === "up" ? hex(UP) : k.dir === "down" ? hex(DOWN) : "#7C7C8C";
                   return (
                     <div
                       key={k.label}
@@ -151,11 +175,14 @@ function BlockView({ block, accent, accentBare }: { block: DocBlock; accent: str
             <tbody>
               {block.rows.map((r, i) => (
                 <tr key={i}>
-                  {r.map((c, j) => (
-                    <td key={j} className="border-b px-2 py-1.5 align-top text-neutral-800" style={{ borderColor: "#E2E2EA" }}>
-                      {c}
-                    </td>
-                  ))}
+                  {r.map((c, j) => {
+                    const e = cellEmphasis(c, boldTerms);
+                    return (
+                      <td key={j} className={`border-b px-2 py-1.5 align-top text-neutral-800 ${e.bold ? "font-ktflow-bold" : ""}`} style={{ borderColor: "#E2E2EA", ...(e.tone ? { color: hex(e.tone === "up" ? UP : DOWN) } : {}) }}>
+                        {c}
+                      </td>
+                    );
+                  })}
                 </tr>
               ))}
             </tbody>
@@ -252,6 +279,7 @@ export function PptPreview({
           slogan={slogan}
           isEnaChannel={isEnaChannel}
           brand={brand}
+          boldTerms={payload.emphasis?.boldTerms ?? []}
         />
       ))}
     </div>
@@ -268,6 +296,7 @@ function SlideView({
   slogan,
   isEnaChannel,
   brand,
+  boldTerms,
 }: {
   slide: DeckSlide;
   index: number;
@@ -278,6 +307,7 @@ function SlideView({
   slogan: { line1: string; line2: string; isEnaWordmark: boolean };
   isEnaChannel: boolean;
   brand: DeckPlan["brand"];
+  boldTerms: readonly string[];
 }) {
   if (slide.kind === "divider") {
     return (
@@ -356,10 +386,10 @@ function SlideView({
       <div className="space-y-4">
         {slide.blocks.some((b) => b.kind === "chart") && (
           <div className={`grid gap-4 ${slide.blocks.filter((b) => b.kind === "chart").length > 1 ? "sm:grid-cols-2" : ""}`}>
-            {slide.blocks.filter((b) => b.kind === "chart").map((b, i) => <BlockView key={i} block={b} accent={accent} accentBare={accentBare} />)}
+            {slide.blocks.filter((b) => b.kind === "chart").map((b, i) => <BlockView key={i} block={b} accent={accent} accentBare={accentBare} boldTerms={boldTerms} />)}
           </div>
         )}
-        {slide.blocks.filter((b) => b.kind !== "chart").map((b, i) => <BlockView key={i} block={b} accent={accent} accentBare={accentBare} />)}
+        {slide.blocks.filter((b) => b.kind !== "chart").map((b, i) => <BlockView key={i} block={b} accent={accent} accentBare={accentBare} boldTerms={boldTerms} />)}
       </div>
       <div className="mt-6 text-[10px] text-neutral-400">{slide.footer}</div>
     </section>

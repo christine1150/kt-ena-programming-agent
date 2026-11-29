@@ -22,6 +22,9 @@ export const GRAY_800 = "26262F";
 export const GRAY_900 = "14141A";
 export const SUCCESS = "1F9D6B";
 export const DANGER = "D63B3B";
+/** 보고서 증감색(2026-11-29 사용자 지시): 상승은 파랑, 하락은 빨강 — Word 보고서의 증감색(1D4ED8/빨강)과 같은 계열 */
+export const UP = "1D4ED8";
+export const DOWN = DANGER;
 
 function clampHex(hex: string): string | null {
   const h = hex.replace(/^#/, "").toUpperCase();

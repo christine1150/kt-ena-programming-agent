@@ -6,8 +6,9 @@
 //    (보고서 맥락을 바꾸는 동안 이전 자료로 만든 파일이 새 제목 아래로 내려받아지지 않게).
 //  · ChartBars·MetaCaption: 차트와 단위·기간·타깃·출처 캡션
 import { useEffect, useRef, useState } from "react";
-import type { DocBlock, BlockMeta } from "@/lib/audienceReport/reportFlatten";
-import { chartSeries, formatChartValue, barRatio, metaCaption, metaFlags } from "@/lib/reportSnapshot/renderCommon";
+import type { DocBlock, BlockMeta, ChartTone } from "@/lib/audienceReport/reportFlatten";
+import { chartSeries, formatChartValue, barRatio, metaCaption, metaFlags, referenceCaption } from "@/lib/reportSnapshot/renderCommon";
+import { DOWN, UP } from "@/lib/audienceReport/enaColorTokens";
 import { kstStamp } from "@/lib/reportSnapshot/cadence";
 import { CADENCE_LABEL, type PublicSnapshot } from "@/lib/reportSnapshot/types";
 
@@ -157,26 +158,63 @@ export function MetaCaption({ meta }: { meta: BlockMeta | undefined }) {
 }
 
 /** 가로 막대 한 계열 — 값이 없는 범주는 그리지 않고 따로 밝힌다(0으로 그리지 않음). 음수는 붉은 막대 + 부호 표기. */
+/** 막대 색 — 상승 파랑·하락 빨강·채널색·회색(.pptx 렌더러와 같은 값, 2026-11-29) */
+function toneColor(t: ChartTone | null, v: number, accent: string): string {
+  if (t === "up") return `#${UP}`;
+  if (t === "down") return `#${DOWN}`;
+  if (t === "muted") return "#A6A6B6";
+  if (t === "accent") return accent;
+  return v < 0 ? "#DC2626" : accent;
+}
+
+/** 일별 추이 같은 선 그래프 — .pptx의 PowerPoint 선 차트와 같은 값을 SVG로 */
+function ChartLine({ values, categories, accent, decimals }: { values: number[]; categories: string[]; accent: string; decimals: number }) {
+  const W = 600;
+  const H = 150;
+  const pad = { l: 44, r: 10, t: 10, b: 22 };
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+  const span = max - min || 1;
+  const x = (i: number) => pad.l + (values.length === 1 ? 0 : (i / (values.length - 1)) * (W - pad.l - pad.r));
+  const y = (v: number) => pad.t + (1 - (v - min) / span) * (H - pad.t - pad.b);
+  const pts = values.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
+  const step = Math.max(1, Math.ceil(categories.length / 8));
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full" role="img" aria-label="선 그래프">
+      <line x1={pad.l} x2={W - pad.r} y1={H - pad.b} y2={H - pad.b} stroke="#E2E2EA" />
+      <text x={pad.l - 6} y={y(max) + 4} textAnchor="end" fontSize="10" fill="#7C7C8C">{max.toFixed(decimals)}</text>
+      <text x={pad.l - 6} y={y(min) + 4} textAnchor="end" fontSize="10" fill="#7C7C8C">{min.toFixed(decimals)}</text>
+      <polyline points={pts} fill="none" stroke={accent} strokeWidth="2" />
+      {values.map((v, i) => <circle key={i} cx={x(i)} cy={y(v)} r="2.5" fill={accent} />)}
+      {categories.map((c, i) => (i % step === 0 || i === categories.length - 1 ? <text key={c} x={x(i)} y={H - 6} textAnchor="middle" fontSize="10" fill="#7C7C8C">{c}</text> : null))}
+    </svg>
+  );
+}
+
 export function ChartBars({ block, accent }: { block: Extract<DocBlock, { kind: "chart" }>; accent: string }) {
   const s = chartSeries(block);
+  const ref = referenceCaption(block);
   return (
     <figure className="w-full">
       <figcaption className="mb-1 text-xs font-semibold text-neutral-800">{block.title}</figcaption>
       {s.categories.length === 0 ? (
         <div className="rounded bg-neutral-50 p-3 text-center text-xs text-neutral-400">그릴 값이 없음</div>
+      ) : block.shape === "line" ? (
+        <ChartLine values={s.values} categories={s.categories} accent={accent} decimals={block.decimals} />
       ) : (
         <div className="space-y-1">
           {s.categories.map((c, i) => (
             <div key={c} className="flex items-center gap-2 text-xs">
-              <span className="w-24 shrink-0 truncate text-neutral-700" title={c}>{c}</span>
+              <span className="w-28 shrink-0 truncate text-neutral-700" title={c}>{c}</span>
               <span className="relative h-3.5 flex-1 rounded bg-neutral-100">
-                <span className="absolute left-0 top-0 h-full rounded" style={{ width: `${Math.max(2, barRatio(s.values[i], s.values) * 100)}%`, backgroundColor: s.values[i] < 0 ? "#DC2626" : accent }} />
+                <span className="absolute left-0 top-0 h-full rounded" style={{ width: `${Math.max(2, barRatio(s.values[i], s.values) * 100)}%`, backgroundColor: toneColor(s.tones[i], s.values[i], accent) }} />
               </span>
               <span className="w-14 shrink-0 text-right tabular-nums text-neutral-800">{formatChartValue(s.values[i], block.decimals)}</span>
             </div>
           ))}
         </div>
       )}
+      {ref && <div className="mt-1 text-[11px] text-neutral-600">{ref}</div>}
       {s.missing.length > 0 && <div className="mt-1 text-[11px] font-semibold text-amber-800">※ 값 없음(그리지 않음): {s.missing.join(", ")}</div>}
       <MetaCaption meta={block.meta} />
     </figure>

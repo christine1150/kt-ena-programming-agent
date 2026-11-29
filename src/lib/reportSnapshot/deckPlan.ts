@@ -11,6 +11,7 @@ import { toGaejosik } from "@/lib/audienceReport/gaejosik";
 import { pipelineView } from "@/lib/audienceReport/portfolioDecisions";
 import { CADENCE_LABEL, type SnapshotMeta } from "./types";
 import { kstStamp, type ReportModel } from "./template";
+import { deckBoldTerms, withDeckCharts } from "./deckEmphasis";
 
 /** 한 슬라이드에 넣을 수 있는 표 행 무게 — 긴 문장이 든 행은 2로 센다. 넘으면 같은 제목으로 이어서 나눈다. */
 export const DECK_ROWS_PER_SLIDE = 11;
@@ -87,6 +88,8 @@ export interface DeckPlan {
   subtitle: string;
   meta: SnapshotMeta;
   slides: DeckSlide[];
+  /** 본문 강조(2026-11-29): 굵게 할 프로그램 이름. 상승 파랑·하락 빨강은 렌더러가 문장에서 찾는다(renderCommon.emphasisRuns). */
+  emphasis?: { boldTerms: string[] };
 }
 
 function footerOf(meta: SnapshotMeta): string {
@@ -187,13 +190,16 @@ export function sectionSlides(eyebrow: string, sec: DocSection, footer: string, 
 }
 
 /** 채널 보고서 덱 — 표지 + 본문 섹션 + (부록 구분 + 부록) + 마무리. 본문이 곧 일간·주간·월간 템플릿의 본문이다. */
-export function planChannelDeck(model: ReportModel): DeckPlan {
+export function planChannelDeck(model: ReportModel, doc?: AudienceReportDocument): DeckPlan {
   const footer = footerOf(model.meta);
   const eyebrow = eyebrowOf(model);
   const slides: DeckSlide[] = [coverOf(model, `${CADENCE_LABEL[model.meta.cadence]} 보고서`)];
-  for (let i = 0; i < model.body.length; i++) {
-    const sec = model.body[i];
-    const next = model.body[i + 1];
+  // PPT에서만 그래프로 그릴 수 있는 섹션에 그래프를 더한다(Word·문서 보기는 모델 그대로)
+  const body = model.body.map((sec) => withDeckCharts(sec, doc));
+  const appendix = model.appendix.map((sec) => withDeckCharts(sec, doc));
+  for (let i = 0; i < body.length; i++) {
+    const sec = body[i];
+    const next = body[i + 1];
     const verdict = sec.key === "verdict" ? sec.blocks.find((b): b is Extract<DocBlock, { kind: "text" }> => b.kind === "text") : undefined;
     if (verdict && next?.key === "kpi") {
       const short = verdict.text.length <= 60;
@@ -204,13 +210,13 @@ export function planChannelDeck(model: ReportModel): DeckPlan {
     slides.push(...sectionSlides(eyebrow, sec, footer, false));
   }
   const appendixSlides: DeckSlide[] = [];
-  for (const sec of model.appendix) appendixSlides.push(...sectionSlides(eyebrow, sec, footer, true));
+  for (const sec of appendix) appendixSlides.push(...sectionSlides(eyebrow, sec, footer, true));
   if (appendixSlides.length > 0) {
     slides.push({ kind: "divider", eyebrow, title: "부록", subtitle: `상세 통계와 방법 · ${appendixSlides.length}장` });
     slides.push(...appendixSlides);
   }
   slides.push({ kind: "eod" });
-  return { brand: model.brand, title: model.title, subtitle: model.subtitle, meta: model.meta, slides };
+  return { brand: model.brand, title: model.title, subtitle: model.subtitle, meta: model.meta, slides, emphasis: { boldTerms: deckBoldTerms(doc) } };
 }
 
 // ───────────── 종합(포트폴리오) 덱 ─────────────
@@ -405,5 +411,5 @@ export function bodySlideCount(plan: DeckPlan): number {
 }
 
 export function planOf(model: ReportModel, snapshotDoc: AudienceReportDocument | PortfolioReportDocument): DeckPlan {
-  return model.meta.subject === "portfolio" ? planPortfolioDeck(model, snapshotDoc as PortfolioReportDocument) : planChannelDeck(model);
+  return model.meta.subject === "portfolio" ? planPortfolioDeck(model, snapshotDoc as PortfolioReportDocument) : planChannelDeck(model, snapshotDoc as AudienceReportDocument);
 }

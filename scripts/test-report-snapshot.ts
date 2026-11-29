@@ -307,6 +307,19 @@ async function main() {
     check("채널 일간 덱 본문은 10장 이하(1~2쪽 브리핑 성격)", DECK.bodySlideCount(cplan) <= 10, `${DECK.bodySlideCount(cplan)}장`);
   }
 
+  // ═════════ 4b. PPT 본문 강조(2026-11-29) — 상승 파랑·하락 빨강·주력 굵게 ═════════
+  {
+    const txt = "전기간 대비 2.3% 상승했으나 12주 평균 대비 ▼3.7% 감소. '인간극장'은 강세, 개선 필요";
+    const runs = COMMON.emphasisRuns(txt, ["인간극장"]);
+    check("강조 구간을 이어 붙이면 원문과 한 글자도 다르지 않다", runs.map((r) => r.text).join("") === txt);
+    check("상승 구간은 파랑(up), 하락 구간은 빨강(down)", runs.some((r) => r.tone === "up" && r.text.includes("2.3% 상승")) && runs.some((r) => r.tone === "down" && r.text.includes("▼3.7%")));
+    check("주력 작품 이름은 굵게, '개선'은 상승으로 칠하지 않는다", runs.some((r) => r.bold && r.text === "인간극장") && !runs.some((r) => r.tone && r.text.includes("개선")));
+    check("표 칸: ▲·상승은 파랑, ▼·하락은 빨강, '(표본 쏠림)'이 붙어도 이름이면 굵게", COMMON.cellEmphasis("▲ 2.3%").tone === "up" && COMMON.cellEmphasis("하락").tone === "down" && COMMON.cellEmphasis("인간극장 (표본 쏠림)", ["인간극장"]).bold === true);
+    const raw = await PPTX.renderDeckPptx({ ...DECK.planChannelDeck(mWeekly), emphasis: { boldTerms: ["인간극장"] } });
+    const xml = await zipText(raw, /^ppt\/slides\/slide\d+\.xml$/);
+    check("PPT 문단마다 문단 속성(pPr)은 맨 앞 한 번만(구간 뒤 pPr 없음)", !/<\/a:r><a:pPr/.test(xml));
+  }
+
   // ═════════ 5. 실제 파일: Word·PPT를 풀어 형식 간 일치 확인 ═════════
   {
     const cases: { name: string; snap: import("../src/lib/reportSnapshot/types").ReportSnapshot; model: import("../src/lib/reportSnapshot/template").ReportModel; plan: import("../src/lib/reportSnapshot/deckPlan").DeckPlan }[] = [

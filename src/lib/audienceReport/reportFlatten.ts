@@ -37,7 +37,22 @@ export type DocBlock =
   /** 값이 원래 없는 경우의 사유 — 화면의 Maybe<T> 빈 상태를 문서에서도 똑같이 정직하게 남긴다. */
   | { kind: "note"; text: string }
   /** 가로 막대 차트 한 계열. 값이 null이면 막대를 그리지 않고 "—"로 표시한다(0으로 그리지 않음). */
-  | { kind: "chart"; title: string; categories: string[]; values: (number | null)[]; decimals: number; meta?: BlockMeta };
+  | {
+      kind: "chart";
+      title: string;
+      categories: string[];
+      values: (number | null)[];
+      decimals: number;
+      meta?: BlockMeta;
+      /** PPT 전용 표현(2026-11-29) — 없으면 기존처럼 세로 막대 한 색. Word는 이 값들을 쓰지 않는다. */
+      shape?: "column" | "bar" | "line";
+      /** 막대별 색 구분: up=상승(파랑) · down=하락(빨강) · accent=채널색 · muted=회색. 길이는 categories와 같다. */
+      tones?: ChartTone[];
+      /** 기준선(채널 평균 등) — 차트 아래 캡션에 "기준: 라벨 값"으로 적는다. */
+      reference?: { label: string; value: number };
+    };
+
+export type ChartTone = "up" | "down" | "accent" | "muted";
 
 /**
  * 섹션의 안정적인 종류 — 제목은 번호가 다시 매겨지고 문구가 바뀔 수 있어 템플릿(일간/주간/월간)이
