@@ -15,7 +15,7 @@ export type Slide =
 /** 실제 화면 장 위 띠에 앉는 비서 고양이 — 장마다 cat으로 주제에 맞는 포즈(신문·커피·책·달력·슬레이트·서류 가방), 없으면 노트북 */
 export const LIVE_CAT = "live-cat.webp";
 
-const S1 = "S#1 · 아침 7시 반의 불안";
+const S1 = "S#1 · 출근길의 불안";
 const S2 = "S#2 · 어제 성적표";
 const S3 = "S#3 · 이 작품, 통할까?";
 const S4 = "S#4 · 다음 달엔 뭘 틀지?";
@@ -48,8 +48,8 @@ export const SLIDES: Slide[] = [
     kind: "comic", scene: S1, step: "problem", imgs: ["s1-problem.webp"],
     alt: "출근길 지하철, 마케터는 출연자 걱정에 사색, 심의 담당은 규정집이 날아다님",
     lines: [
-      { who: "콘텐츠 마케터", text: "어젯밤 사이 우리 출연자가 사고 친 건 아니겠지? 불안해!" },
-      { who: "심의 담당", text: "방송 정책이 바뀐 걸 빨리 알 수 없을까?" },
+      { who: "콘텐츠 마케터", text: "① 어젯밤 사이 우리 출연자가 사고 친 건 아니겠지? 불안해!" },
+      { who: "심의 담당", text: "② 방송 정책이 바뀐 걸 빨리 알 수 없을까?" },
     ],
   },
   {
@@ -72,7 +72,7 @@ export const SLIDES: Slide[] = [
   {
     kind: "comic", scene: S2, step: "problem", imgs: ["s2-problem.webp"],
     alt: "편성 PD가 엑셀 출력물 산에 파묻혀 눈이 빙글빙글",
-    lines: [{ who: "편성 PD", text: "어제 내 편성, 경쟁사를 제쳤을까?" }],
+    lines: [{ who: "편성 PD", text: "③ 어제 내 편성, 경쟁사를 제쳤을까?" }],
   },
   {
     kind: "comic", scene: S2, step: "solution", imgs: ["s2-solution.webp"],
@@ -116,9 +116,9 @@ export const SLIDES: Slide[] = [
     kind: "comic", scene: S3, step: "problem", imgs: ["s3-problem.webp"],
     alt: "회의실, 마케터·편성 PD·재제작 담당이 각자 고민",
     lines: [
-      { who: "콘텐츠 마케터", text: "기사 쓸 우리 오리지널 성적 추이, 경쟁작 성과까지 한눈에 볼 수 없을까?" },
-      { who: "편성 PD", text: "ENA에서 튼 오리지널, 과연 내 채널에서 틀어도 괜찮을까?" },
-      { who: "재제작 담당", text: "재방으로 다시 돌릴 만한 작품은 뭐지?" },
+      { who: "콘텐츠 마케터", text: "④ 기사 쓸 우리 오리지널 성적 추이, 경쟁작 성과까지 한눈에 볼 수 없을까?" },
+      { who: "편성 PD", text: "⑤ ENA에서 튼 오리지널, 과연 내 채널에서 틀어도 괜찮을까?" },
+      { who: "재제작 담당", text: "⑥ 재방으로 다시 돌릴 만한 작품은 뭐지?" },
     ],
   },
   {
@@ -156,7 +156,7 @@ export const SLIDES: Slide[] = [
   {
     kind: "comic", scene: S4, step: "problem", imgs: ["s4-problem.webp"],
     alt: "편성 PD가 수정구슬로 다음 달을 점치고, 옛날 작품 상자 앞에서 동전 던지기",
-    lines: [{ who: "편성 PD", text: "다음 달에 사람들이 많이 볼 프로그램이 뭐지? 그 출연자 옛날 작품을 미리 사 둘까?" }],
+    lines: [{ who: "편성 PD", text: "⑦ 다음 달에 사람들이 많이 볼 프로그램이 뭐지? 그 출연자 옛날 작품을 미리 사 둘까?" }],
   },
   {
     kind: "comic", scene: S4, step: "solution", imgs: ["s4-solution.webp"],
@@ -184,8 +184,8 @@ export const SLIDES: Slide[] = [
     kind: "comic", scene: S5, step: "problem", imgs: ["s5-problem.webp"],
     alt: "주조정실의 운행 담당은 잠긴 자물쇠 생각에 버튼 앞에서 얼어붙고, 편성 PD는 방송국을 가리키며 발을 동동",
     lines: [
-      { who: "운행 담당", text: "이 드라마 첫방이 언제야? 나 홀드백 어긴 건 아니겠지?" },
-      { who: "편성 PD", text: "ENA 첫방일은 알겠는데, 대체 우리 채널은 언제 틀 수 있는 거야!?" },
+      { who: "운행 담당", text: "⑧ 이 드라마 첫방이 언제야? 나 홀드백 어긴 건 아니겠지?" },
+      { who: "편성 PD", text: "⑨ ENA 첫방일은 알겠는데, 대체 우리 채널은 언제 틀 수 있는 거야!?" },
     ],
   },
   {
@@ -210,8 +210,8 @@ export const SLIDES: Slide[] = [
     kind: "comic", scene: S6, step: "problem", imgs: ["s6-problem.webp"],
     alt: "OAP 담당에게 급해요 쪽지가 화살처럼 날아오고, 운행·재제작 담당은 긴 테이프 속에서 헤맴",
     lines: [
-      { who: "OAP 담당", text: "이번 달 이벤트가 뭐가 있더라? 다들 급하대! 진짜 우선순위는 뭐야?" },
-      { who: "운행·재제작 담당", text: "언제 시작하고 끝나는지 알아야 미리 만들고, 끝난 건 지우지!" },
+      { who: "OAP 담당", text: "⑩ 이번 달 이벤트가 뭐가 있더라? 다들 급하대! 진짜 우선순위는 뭐야?" },
+      { who: "운행·재제작 담당", text: "⑪ 언제 시작하고 끝나는지 알아야 미리 만들고, 끝난 건 지우지!" },
     ],
     only15: true,
   },
@@ -244,7 +244,7 @@ export const SLIDES: Slide[] = [
   {
     kind: "comic", scene: S7, step: "problem", imgs: ["s7-problem.webp"],
     alt: "퇴근 직전 팀장 그림자가 서류를 내밀고 직원이 돌처럼 굳음",
-    lines: [{ who: "누구나", text: "팀장님이 내일까지 정리해 오래…" }],
+    lines: [{ who: "누구나", text: "⑫ 팀장님이 내일까지 정리해 오래…" }],
   },
   {
     kind: "comic", scene: S7, step: "solution", imgs: ["s7-solution.webp"],
