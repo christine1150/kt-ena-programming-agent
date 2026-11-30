@@ -96,7 +96,7 @@ export const SLIDES: Slide[] = [
     notes: "'월간' 탭. 월간 시청률이 올라오는 달 마지막 날부터 그 달 리뷰가 보임(11월 리뷰는 12월 1일 이후). 최근 4개월 비교 포함.",
   },
   {
-    kind: "live", scene: S2, title: "브리핑 › 동시간대 순위", point: "경쟁사 프로그램 사이에서 우리 작품이 몇 위인지",
+    kind: "live", scene: S2, title: "브리핑 › 일간 Top 21", point: "경쟁사 프로그램 사이에서 우리 작품이 몇 위인지",
     url: "/", focusText: "드라마·예능", fallback: "ranking.png", cat: "live-cat-book.webp", only15: true,
     notes: "수도권 2049 기준 전 채널 1~20위. ENA 칸이 파랗게 표시됨.",
   },
