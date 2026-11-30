@@ -298,3 +298,22 @@ body {
     min-width: var(--grid-min, 560px) !important;
   }
 }
+
+/* 다크 모드에서도 입력칸 글씨가 잘 보이게(사용자 지시 2026-11-30, "ID 입력할 때 회색이라 잘 안 보인다").
+   원인: 다크 모드에서 body 글자색(--foreground #ededed)이 입력칸으로 상속되는데, 입력칸·카드 바탕은 흰색이라 연한 글씨가 흰 바탕에 놓였다.
+   입력칸은 항상 "흰 바탕 + 검정에 가까운 글씨"로 두고, 안내 문구(placeholder)만 진한 회색으로 한다. @layer base 라서 text-white·bg-zinc-800 같은
+   개별 클래스(어두운 입력칸)는 그대로 이긴다. */
+@layer base {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="image"]),
+  textarea,
+  select {
+    color: #18181b;
+    background-color: #ffffff;
+    color-scheme: light;
+  }
+  input::placeholder,
+  textarea::placeholder {
+    color: #71717a;
+    opacity: 1;
+  }
+}
