@@ -1079,7 +1079,7 @@ function ProgramSearch({ initialQuery, hasSelection, onPick }: { initialQuery: s
             aria-activedescendant={showDrop && shown[active] ? `pp-opt-${active}` : undefined}
             autoComplete="off"
             placeholder={hasSelection ? "다른 작품 검색 — 이름 일부·약칭 가능" : "작품명 검색 — 이름 일부·약칭 가능"}
-            className="w-full rounded-md border border-zinc-300 py-1.5 pl-8 pr-8 text-[16px] focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-100 sm:text-[14px]"
+            className="w-full rounded-md border border-zinc-300 bg-white py-1.5 pl-8 pr-8 text-[16px] text-black caret-black placeholder:text-zinc-500 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-100 sm:text-[14px]"
           />
           {text && (
             <button
@@ -1228,7 +1228,7 @@ function PeriodControl({ preset, from, to, period, dim, onPreset, onCustom }: { 
   const dateInput = (k: "from" | "to", label: string) => (
     <label className="block min-w-0">
       <span className="mb-0.5 block text-[11px] font-medium text-zinc-600">{label}</span>
-      <input type="date" value={draft?.[k] ?? ""} min={min} max={max} onChange={(e) => setDraft((d) => d && { ...d, [k]: e.target.value })} className="w-full rounded border border-zinc-300 px-1.5 py-1 text-[16px] tabular-nums sm:text-[12px]" />
+      <input type="date" value={draft?.[k] ?? ""} min={min} max={max} onChange={(e) => setDraft((d) => d && { ...d, [k]: e.target.value })} className="w-full rounded border border-zinc-300 bg-white px-1.5 py-1 text-[16px] tabular-nums text-black sm:text-[12px]" />
     </label>
   );
 
@@ -1465,7 +1465,7 @@ export default function ProgramPerformanceView() {
                 </fieldset>
                 <label className="block">
                   <span className="mb-1 block font-medium text-zinc-700">타깃</span>
-                  <select value={targetMode} onChange={(e) => nav({ target: e.target.value as TargetMode })} className="w-full rounded border border-zinc-300 px-1.5 py-0.5 text-[16px] sm:text-[12px]">
+                  <select value={targetMode} onChange={(e) => nav({ target: e.target.value as TargetMode })} className="w-full rounded border border-zinc-300 bg-white px-1.5 py-0.5 text-[16px] text-black sm:text-[12px]">
                     {(Object.keys(TARGET_LABEL) as TargetMode[]).map((t) => (
                       <option key={t} value={t}>
                         {TARGET_LABEL[t]}
