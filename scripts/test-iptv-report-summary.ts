@@ -22,6 +22,13 @@ const base: IptvReportSummary = {
 check("변화율", Math.round((iptvChangePct(0.04404, 0.05293) ?? 0) * 10) === -168 && iptvChangePct(1, 0) === null && iptvChangePct(null, 1) === null);
 check("변화 문구", iptvChangeText(-16.8).includes("▼ 16.8%") && iptvChangeText(12.34).includes("▲ 12.3%") && iptvChangeText(0.2) === "직전 기간과 거의 같음" && iptvChangeText(null) === "직전 기간 자료 없음");
 
+// skyUHD: UHD 벤치마크 비교표(2026-12-10) — 있으면 채널별 표가 붙고, 없으면 붙지 않는다
+const benchRow = (channelName: string, isSky: boolean, avgRating: number, rank: number) => ({ channelName, isSky, slotBand: "all", windowFrom: "2026-09-17", windowTo: "2026-12-09", airings: 100, avgRating, prevAvgRating: avgRating * 1.1, avgReachRate: 0.05, minutesPerReacher: 8, ratingRank: rank, channelsRanked: 2 });
+const bench = { asOf: "2026-12-09", shifted: false, weeks: 12, rows: [benchRow("UXN", false, 0.01, 1), benchRow("skyUHD", true, 0.002, 2)] };
+const withBench = JSON.stringify(iptvSummarySection(base, "SKYUHD", bench));
+check("skyUHD 벤치마크 표: 채널·자사 표기·순위", withBench.includes("UXN") && withBench.includes("skyUHD(자사)") && withBench.includes("2/2") && withBench.includes("직전 12주 대비"));
+check("벤치마크 없으면 비교표 없음", !JSON.stringify(iptvSummarySection(base, "SKYUHD", null)).includes("직전 12주 대비"));
+
 const sec = iptvSummarySection(base, "ONCE");
 const txt = JSON.stringify(sec);
 check("섹션 키·제목", sec?.key === "iptv_summary" && sec.title.includes("IPTV") && sec.title.includes("보조"));

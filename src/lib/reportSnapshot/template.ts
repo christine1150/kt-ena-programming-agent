@@ -307,7 +307,7 @@ export function buildReportModel(s: ReportSnapshot): ReportModel {
     if (pol) generated.push(pol);
     const rights = channelRightsSection(s);
     if (rights) generated.push(rights);
-    const iptv = iptvSummarySection(s.extras.iptvSummary, s.channelCode ?? "");
+    const iptv = iptvSummarySection(s.extras.iptvSummary, s.channelCode ?? "", s.extras.uhdBenchmark);
     if (iptv) generated.push(iptv);
     // 고도화 B1·A2: 편성 변경 사후 효과·공휴일 영향(없으면 섹션 자체를 두지 않는다)
     const changeEffect = changeEffectSection(s.extras.changeEffect, s.channelCode ?? "");

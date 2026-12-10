@@ -7,6 +7,7 @@
 //
 // 이 파일은 순수 타입·상수만 가진다(클라이언트 화면에서도 import 가능).
 import type { AudienceReportDocument } from "@/lib/audienceReport/reportModel";
+import type { UhdBenchmark } from "@/lib/iptvSlotMapText";
 import type { BenchmarkGapsSummary } from "@/lib/benchmark/slotGaps";
 import type { PortfolioReportDocument } from "@/lib/audienceReport/portfolioModel";
 import type { RightsHomeSummary } from "@/lib/avail/homeSummary";
@@ -202,6 +203,8 @@ export interface SnapshotExtras {
   purchaseReview?: PurchaseReviewBrief | null;
   /** 주간·월간 채널 보고서: IPTV 셋톱 요약(보조). null/없음 = 자료가 없거나 기간이 IPTV 자료 밖 */
   iptvSummary?: IptvReportSummary | null;
+  /** skyUHD 주간·월간 보고서: UHD 5개 채널과 같은 기준(최근 12주·가구)으로 본 IPTV 비교(보조). null/없음 = 자료가 없거나 읽지 못함 */
+  uhdBenchmark?: UhdBenchmark | null;
   /** 주간·월간 채널 보고서: 이 채널의 과거 편성 변경 사후 효과 분포. null/없음 = 사례가 부족하거나 읽지 못함 */
   changeEffect?: ChangeEffectSummary | null;
   /** 주간·월간 채널 보고서: 분석 기간 안 공휴일 영향. null/없음 = 기간에 해당 날짜가 없거나 읽지 못함 */

@@ -4,6 +4,7 @@
 import { formatRating } from "@/lib/audienceReport/format";
 import { toGaejosik } from "@/lib/audienceReport/gaejosik";
 import type { DocSection } from "@/lib/audienceReport/reportFlatten";
+import { changePct, uhdOverall, type UhdBenchmark } from "@/lib/iptvSlotMapText";
 import type { IptvReportSummary } from "./types";
 
 export const IPTV_SUMMARY_NOTE = "IPTV 3사 셋톱(TV INDEX) 값으로 보조 자료임. 청약·공식 KPI 기준은 닐슨이며 위 닐슨 표와 비교·합산하지 않음.";
@@ -22,7 +23,7 @@ export function iptvChangeText(pct: number | null): string {
 }
 
 /** 보고서에 넣을 섹션을 만든다. 시청률 자료가 없으면 null(섹션 자체를 두지 않는다 — 없는 값을 만들어 채우지 않음). */
-export function iptvSummarySection(s: IptvReportSummary | null | undefined, channelCode: string): DocSection | null {
+export function iptvSummarySection(s: IptvReportSummary | null | undefined, channelCode: string, uhd?: UhdBenchmark | null): DocSection | null {
   if (!s || s.avgRating === null || s.airings === 0) return null;
   const fmt = (v: number | null) => formatRating(v, channelCode);
   const items: string[] = [];
@@ -37,6 +38,19 @@ export function iptvSummarySection(s: IptvReportSummary | null | undefined, chan
       kind: "table",
       headers: ["프로그램(IPTV 본방)", "방영", "시청률", "1인당 시청"],
       rows: s.topPrograms.map((p) => [p.name, `${p.airings}회`, fmt(p.rating), p.minutesPerReacher === null ? "—" : `${p.minutesPerReacher.toFixed(0)}분`]),
+    });
+  }
+  // skyUHD: UHD 5개 채널과 같은 기준(최근 12주·가구·방영 길이 가중 평균)으로 한 줄씩 비교한다(DB 함수 iptv_uhd_benchmark 값 그대로)
+  const bench = uhd ? uhdOverall(uhd.rows) : [];
+  if (bench.length > 1) {
+    blocks.push({ kind: "text", text: toGaejosik(`UHD 채널 IPTV 비교(가구, 최근 ${uhd!.weeks}주 ${md(bench[0].windowFrom)}~${md(bench[0].windowTo)})`) });
+    blocks.push({
+      kind: "table",
+      headers: ["채널", "시청률", "직전 12주 대비", "도달률", "순위"],
+      rows: bench.map((r) => {
+        const pct = changePct(r.avgRating, r.prevAvgRating);
+        return [r.isSky ? `${r.channelName}(자사)` : r.channelName, fmt(r.avgRating), pct === null ? "—" : `${pct > 0 ? "▲" : "▼"} ${Math.abs(pct).toFixed(1)}%`, r.avgReachRate === null ? "—" : `${r.avgReachRate.toFixed(2)}%`, r.ratingRank === null ? "—" : `${r.ratingRank}/${r.channelsRanked}`];
+      }),
     });
   }
   const notes = [IPTV_SUMMARY_NOTE];

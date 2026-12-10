@@ -15,6 +15,7 @@ import { buildChannelSnapshot, buildPortfolioSnapshot } from "./build";
 import { cadenceOf } from "./cadence";
 import { buildPurchaseBrief, type RecoRow } from "./purchaseBrief";
 import { loadIptvReportSummary, type IptvSummaryPeriod } from "./iptvSummary";
+import { loadUhdBenchmark } from "@/lib/iptvSlotMap";
 import { loadBenchmarkGaps, loadChangeEffect, loadForecastAccuracy, loadHolidayEffect } from "./evidenceLoaders";
 import { createSupabaseStore } from "./storeSupabase";
 import { SNAPSHOT_ID_RE, type SnapshotStore } from "./store";
@@ -72,9 +73,15 @@ async function loadEvidenceExtras(channelCode: string, period: IptvSummaryPeriod
   return { changeEffect, holidayEffect, forecastAccuracy, benchmarkGaps };
 }
 
+/** skyUHD 보고서에만: 분석 종료일 기준 최근 12주 UHD 벤치마크(DB 함수 iptv_uhd_benchmark). 읽지 못하면 null(섹션만 빠진다). */
+async function loadUhdBenchmarkExtra(channelCode: string, period: IptvSummaryPeriod): Promise<Pick<SnapshotExtras, "uhdBenchmark">> {
+  if (channelCode !== "SKYUHD") return {};
+  return { uhdBenchmark: await loadUhdBenchmark(supabase, { to: period.dateTo }).catch(() => null) };
+}
+
 async function loadExtras(subject: "channel" | "portfolio", channelCode: string | null, cadence: ReportCadence, analysisTo: string, period?: IptvSummaryPeriod): Promise<SnapshotExtras> {
   if (cadence === "weekly" && subject === "channel" && channelCode && period) {
-    return { iptvSummary: await loadIptvReportSummary(supabase, { channelCode, period }).catch(() => null), ...(await loadEvidenceExtras(channelCode, period)) };
+    return { iptvSummary: await loadIptvReportSummary(supabase, { channelCode, period }).catch(() => null), ...(await loadUhdBenchmarkExtra(channelCode, period)), ...(await loadEvidenceExtras(channelCode, period)) };
   }
   if (cadence !== "monthly") return {};
   const names = await channelNames().catch(() => ({} as Record<string, string>));
@@ -87,6 +94,7 @@ async function loadExtras(subject: "channel" | "portfolio", channelCode: string 
   }
   if (subject === "channel" && channelCode && period) {
     extras.iptvSummary = await loadIptvReportSummary(supabase, { channelCode, period }).catch(() => null);
+    Object.assign(extras, await loadUhdBenchmarkExtra(channelCode, period));
     Object.assign(extras, await loadEvidenceExtras(channelCode, period));
   }
   if (subject === "channel" && channelCode) {
