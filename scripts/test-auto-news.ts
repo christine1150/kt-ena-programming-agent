@@ -398,7 +398,7 @@ ok("지금 건강 문제 기사는 위험 신호로 선정", !isLowValueCastTitl
 // 일간 주요 뉴스(2026-12-10)
 {
   const hl = rankAll([c(HEADLINE_CATEGORY, "[속보] 대법원, 전원합의체 선고…역대 최초 판단"), c(HEADLINE_CATEGORY, "배우 김모씨 열애 인정"), c(HEADLINE_CATEGORY, "정부, 한파 특보 속 긴급 대책 발표")], NOW).find((p) => p.category === HEADLINE_CATEGORY)!;
-  ok("일간 주요 뉴스는 해외 분류 뒤에 두고 연예 기사는 뺌", hl.quota === 5 && hl.ranked.length === 2 && hl.ranked[0].title.includes("속보"));
+  ok("일간 주요 뉴스는 해외 분류 뒤에 두고 연예 기사는 뺌", hl.quota === 6 && hl.ranked.length === 2 && hl.ranked[0].title.includes("속보"));
   const pol = ["李대통령 \"집값 하락 유의\"", "국회 본회의, 예산안 통과", "민주당 대표 \"특검 수용\"", "대통령실 인사 단행 발표", "기상청, 전국 한파 특보 발령 사망 사고 주의"].map((t) => c(HEADLINE_CATEGORY, t));
   const got = pickByRules(rankAll(pol, NOW)).filter((p) => p.category === HEADLINE_CATEGORY);
   ok("일간 주요 뉴스의 정치 기사는 최대 3건(재난·사건 기사는 따로)", got.filter((g) => /대통령|국회|민주당/.test(g.title)).length === 3 && got.some((g) => g.title.includes("한파")));

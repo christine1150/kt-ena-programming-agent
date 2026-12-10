@@ -427,11 +427,11 @@ export function pickByRules(pools: RankedPool[]): PublishItem[] {
     // 일간 주요 뉴스는 분야마다 점수 1위를 먼저 싣고(골고루), 남는 자리를 점수순으로 채운다 — 분야 미분류('기타')는 그 뒤
     let order = p.ranked;
     if (p.category === HEADLINE_CATEGORY) {
-      const seen = new Set<string>();
+      const seen = new Map<string, number>();
       const lead = p.ranked.filter((r) => {
         const f = headlineField(r.title);
-        if (f === "기타" || seen.has(f)) return false;
-        seen.add(f);
+        if (f === "기타" || (seen.get(f) ?? 0) >= (f === "국제" ? 2 : 1)) return false;
+        seen.set(f, (seen.get(f) ?? 0) + 1);
         return true;
       });
       order = [...lead, ...p.ranked.filter((r) => !lead.includes(r))];
