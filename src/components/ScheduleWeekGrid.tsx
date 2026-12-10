@@ -121,7 +121,7 @@ function parseTagChips(tags: string | null): TagChip[] {
 /** IPTV 셋톱 자료는 닐슨(채널 로고색·파랑/빨강)과 헷갈리지 않게 녹색 계열 단색 그라데이션으로 칠한다(2026-12-10 사용자 지시). 같은 2단계 공식(옅음→이 색→더 진함). */
 const IPTV_HUE = "#16a34a"; // green-600
 const COMPETITOR_POSITIVE_HUE = "#3b82f6"; // blue-500 — ENA 등 자사 인디고 계열과 톤은 다르지만 같은 2단계 공식으로 계단감을 맞춘다.
-function competitorIntensityColor(rating: number, pivot: number | null, maxRating: number): { bg: string; isDark: boolean } {
+function competitorIntensityColor(rating: number, pivot: number | null, maxRating: number, positiveHue: string = COMPETITOR_POSITIVE_HUE): { bg: string; isDark: boolean } {
   const white: [number, number, number] = [255, 255, 255];
   const red700: [number, number, number] = [185, 28, 28];
   const p = pivot !== null && pivot > 0 ? pivot : maxRating / 2;
@@ -131,7 +131,7 @@ function competitorIntensityColor(rating: number, pivot: number | null, maxRatin
     return { bg: rgbToHex(rgb), isDark: false };
   }
   const intensity = Math.min(1, (rating - p) / Math.max(1e-9, maxRating - p));
-  return intensityColor(COMPETITOR_POSITIVE_HUE, intensity);
+  return intensityColor(positiveHue, intensity);
 }
 // 사용자 지시(2026-10-23): 칸별 가로 막대 — 길이는 색 강도와 같은 기준(연간 평균의 2배 = 가득). 색은 칸 안이 아니라 이 주 편성표 안에서의 높낮이로 정한다:
 // 평균 이상은 채널 로고색(이 주 최고=진하게·평균 근처=옅게), 평균 이하는 붉은색(이 주 최저=진하게·평균 근처=옅게). 단색이며 막대 높이는 모두 같다.
@@ -729,7 +729,7 @@ export function ScheduleWeekGrid({
                               : colorMode === "absolute"
                                 ? absoluteColor(rating)
                                 : source === "iptv"
-                                  ? intensityColor(IPTV_HUE, intensity)
+                                  ? competitorIntensityColor(rating, boldThreshold, maxRating, IPTV_HUE) // 칸별 막대와 같은 기준: 평균 이하 빨강·이상 초록(진할수록 극단)
                                   : isCompetitor
                                     ? competitorIntensityColor(rating, boldThreshold, maxRating)
                                     : intensityColor(themeColor, intensity);
