@@ -59,7 +59,7 @@ export async function GET(request: Request) {
   // 닐슨 자료가 없는 CMC TV·하이라이트 TV 는 항상 IPTV, 나머지 UHD 경쟁채널은 기본이 IPTV(basis=nielsen 이면 닐슨), skyUHD 는 닐슨이 기본.
   const iptvName = iptvChannelOf(channelCode);
   if (iptvName) {
-    const basis = params.get("basis") ?? (channelCode === "SKYUHD" ? "nielsen" : "iptv");
+    const basis = params.get("basis") ?? (isCompetitorScheduleCode(channelCode) ? "iptv" : "nielsen");
     if (basis === "iptv" || isIptvOnly(iptvName)) {
       try {
         const p2049Ok = await hasIptvP2049(iptvName);
@@ -69,7 +69,7 @@ export async function GET(request: Request) {
         return NextResponse.json({
           ok: true,
           channelName: name,
-          themeColor: "#71717a",
+          themeColor: (isCompetitorScheduleCode(channelCode) ? null : (await supabase.from("channels").select("theme_color").eq("code", channelCode).maybeSingle()).data?.theme_color) ?? "#71717a",
           source: "iptv" as const,
           hasUpload: false,
           hasEpgData: false,

@@ -398,30 +398,6 @@ function ScheduleComparisonInner() {
 
         {tab === "compare" && (
         <>
-        {/* 단계 10: 지금 무엇을 비교하는지 — 모드와 좌우가 다른 점을 항상 보여 준다. */}
-        <section aria-label="비교 모드" className="rounded-2xl bg-white p-3 text-sm shadow-sm ring-1 ring-zinc-100">
-          {reading ? (
-            <>
-              <p className="font-semibold text-zinc-800">
-                {reading.title}
-                {reading.differsList.length > 0 && <span className="ml-2 text-xs font-normal text-zinc-500">좌우가 다른 점: {reading.differsList.join(" · ")}</span>}
-              </p>
-              {(reading.cautions.length > 0 || reading.mode !== "same_channel_weeks") && <p className="text-xs text-zinc-500">{reading.detail}</p>}
-              {reading.cautions.map((c) => (
-                <p key={c} className="mt-0.5 text-xs text-amber-700">
-                  ⚠ {c}
-                </p>
-              ))}
-            </>
-          ) : (
-            <p className="text-xs text-zinc-500">
-              {(left.loaded && !left.week) || (right.loaded && !right.week)
-                ? "한쪽 선택이 비어 있습니다(주를 '없음'으로 두었거나 편성표가 없는 채널) — 비교하지 않고 한쪽만 보여 줍니다."
-                : "좌우 편성표가 모두 준비되면 비교 모드를 알려 드립니다(불러오는 중이거나 한쪽 조회에 실패한 상태)."}
-            </p>
-          )}
-        </section>
-
         {/* 단계 10: 보기 설정(좌우 공통) — 기본값은 기존 화면(하루 전체·전체 주·기본 밀도·채널 기준 색)과 같다. */}
         <section aria-label="보기 설정" className="md:sticky md:top-0 z-20 flex flex-col gap-2 rounded-2xl bg-white p-3 text-xs text-zinc-600 shadow-sm ring-1 ring-zinc-100">
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2">

@@ -41,8 +41,10 @@ export type ScheduleGridRow = {
 type DataSource = "upload" | "db" | "db+upload" | "iptv";
 /** IPTV 셋톱 기준 보기가 있는 채널(UHD·CMC TV·하이라이트 TV) — 서버 scheduleGridIptv.ts 의 IPTV_BY_NAME 과 같은 목록 */
 const IPTV_CAPABLE = new Set(["UXN", "UMAX", "UHD Dream TV", "SBS NEX", "ASIA UHD", "CMCTV", "하이라이트TV"]);
+/** IPTV 기준에서 수도권 2049 가 기본인 당사 채널(A군) — 나머지는 가구가 기본이고 2049 는 체크할 때만 */
+const IPTV_2049_DEFAULT = new Set(["ENA", "ENA_DRAMA", "ENA_PLAY"]);
 function iptvCapableChannel(code: string): boolean {
-  if (!code.startsWith("COMPETITOR::")) return code === "SKYUHD";
+  if (!code.startsWith("COMPETITOR::")) return ["ENA", "ENA_DRAMA", "ENA_PLAY", "ENA_STORY", "OLIFE", "ONCE", "SKYUHD"].includes(code);
   try {
     return IPTV_CAPABLE.has(decodeURIComponent(code.slice("COMPETITOR::".length)));
   } catch {
@@ -242,8 +244,8 @@ export function ScheduleWeekGrid({
   // 사용자 지시(2026-09-30): "주간 시청률과 주간 순위도 알고 있다면 날짜 옆에 적어주면 좋겠어"
   const [weeklyStats, setWeeklyStats] = useState<{ rating: number | null; rankText: string | null; source: "official" | "provisional_daily" | "iptv" | "none"; note: string | null } | null>(null);
   // 사용자 지시(2026-12-10): UHD·CMC TV·하이라이트 TV 는 IPTV 셋톱 자료 중심(가구 기본, 수도권 2049 는 체크 시). 선택은 채널이 바뀌면 처음 상태로 돌아간다.
-  const [iptvPick, setIptvPick] = useState<{ ch: string; basis: "auto" | "nielsen" | "iptv"; p2049: boolean }>({ ch: channelCode, basis: "auto", p2049: false });
-  const pickNow = iptvPick.ch === channelCode ? iptvPick : { ch: channelCode, basis: "auto" as const, p2049: false };
+  const [iptvPick, setIptvPick] = useState<{ ch: string; basis: "auto" | "nielsen" | "iptv"; p2049: boolean }>({ ch: channelCode, basis: "auto", p2049: IPTV_2049_DEFAULT.has(channelCode) });
+  const pickNow = iptvPick.ch === channelCode ? iptvPick : { ch: channelCode, basis: "auto" as const, p2049: IPTV_2049_DEFAULT.has(channelCode) };
   const iptvCapable = iptvCapableChannel(channelCode);
   const [iptvInfo, setIptvInfo] = useState<{ kind: "household" | "p2049"; hasP2049: boolean; only: boolean } | null>(null);
   const [dateByDow, setDateByDow] = useState<Map<number, string>>(new Map());
@@ -308,7 +310,7 @@ export function ScheduleWeekGrid({
     setDateByDow(new Map());
     setChannelAnnualAvgRating(null);
     onMetaRef.current?.(null);
-    const iptvQuery = iptvCapable ? `${pickNow.basis !== "auto" ? `&basis=${pickNow.basis}` : ""}${pickNow.p2049 ? "&kind=p2049" : ""}` : "";
+    const iptvQuery = iptvCapable ? `${pickNow.basis !== "auto" ? `&basis=${pickNow.basis}` : ""}&kind=${pickNow.p2049 ? "p2049" : "household"}` : "";
     const query = `${iptvQuery}${effectiveWeek ? `&week=${encodeURIComponent(effectiveWeek)}` : ""}${viewMode === "upload" ? "&view=upload" : viewMode === "db" ? "&view=db" : ""}`;
     fetch(`${apiBase}/data?channel=${encodeURIComponent(channelCode)}${query}`)
       .then((r) => r.json())
@@ -529,7 +531,7 @@ export function ScheduleWeekGrid({
                 <>
                   <span>기준</span>
                   {(["iptv", "nielsen"] as const).map((b) => {
-                    const eff = pickNow.basis === "auto" ? (channelCode === "SKYUHD" ? "nielsen" : "iptv") : pickNow.basis;
+                    const eff = pickNow.basis === "auto" ? (isCompetitor ? "iptv" : "nielsen") : pickNow.basis;
                     return (
                       <button
                         key={b}
@@ -597,7 +599,7 @@ export function ScheduleWeekGrid({
         {showExport && rows.length > 0 && (
           <div className="flex shrink-0 items-center gap-1 print:hidden">
             <a
-              href={`${apiBase}/export?channel=${encodeURIComponent(channelCode)}&week=${resolvedWeek.week}${iptvCapable && pickNow.basis !== "auto" ? `&basis=${pickNow.basis}` : ""}${iptvCapable && pickNow.p2049 ? "&kind=p2049" : ""}${viewMode === "upload" ? "&view=upload" : viewMode === "db" ? "&view=db" : ""}`}
+              href={`${apiBase}/export?channel=${encodeURIComponent(channelCode)}&week=${resolvedWeek.week}${iptvCapable && pickNow.basis !== "auto" ? `&basis=${pickNow.basis}` : ""}${iptvCapable ? `&kind=${pickNow.p2049 ? "p2049" : "household"}` : ""}${viewMode === "upload" ? "&view=upload" : viewMode === "db" ? "&view=db" : ""}`}
               title="엑셀 다운로드"
               aria-label="엑셀 다운로드"
               className="flex h-7 w-7 items-center justify-center rounded-lg border border-zinc-300 text-zinc-500 hover:bg-zinc-50"

@@ -10,7 +10,6 @@ export type IptvKind = "household" | "p2049";
 
 /** 화면 채널(우리 채널 코드 또는 경쟁채널명) → IPTV(TV INDEX) 채널명 */
 const IPTV_BY_NAME: Record<string, string> = {
-  SKYUHD: "skyUHD",
   UXN: "UXN",
   UMAX: "UMAX",
   "UHD Dream TV": "UHD Dream",
@@ -24,9 +23,12 @@ const IPTV_ONLY = new Set(["CMC TV", "하이라이트 TV"]);
 /** 경쟁채널 목록에 없지만 IPTV 로 볼 수 있는 채널 — 드롭다운에 보태 준다 */
 export const IPTV_ONLY_COMPETITOR_NAMES = ["하이라이트TV"];
 
+/** 당사 7개 채널 코드 → IPTV 채널명(2026-12-10: 당사 채널도 주간 비교에서 IPTV 셋톱 자료를 볼 수 있다. 닐슨이 기본) */
+const IPTV_BY_OWN_CODE: Record<string, string> = { ENA: "ENA", ENA_DRAMA: "ENA Drama", ENA_PLAY: "ENA Play", ENA_STORY: "ENA Story", OLIFE: "OLIFE", ONCE: "ONCE", SKYUHD: "skyUHD" };
+
 export function iptvChannelOf(screenChannel: string): string | null {
-  const name = screenChannel.startsWith("COMPETITOR::") ? decodeURIComponent(screenChannel.slice("COMPETITOR::".length)) : screenChannel;
-  return IPTV_BY_NAME[name] ?? null;
+  if (!screenChannel.startsWith("COMPETITOR::")) return IPTV_BY_OWN_CODE[screenChannel] ?? null;
+  return IPTV_BY_NAME[decodeURIComponent(screenChannel.slice("COMPETITOR::".length))] ?? null;
 }
 export const isIptvOnly = (iptvName: string) => IPTV_ONLY.has(iptvName);
 

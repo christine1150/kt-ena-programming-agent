@@ -61,7 +61,14 @@ export async function GET(request: Request) {
   let source: ScheduleGridSource;
   let rows: ScheduleGridSourceRow[];
   try {
-    ({ source, rows } = await getScheduleGridRows(channel.id, channelCode, channel.primary_target, week, { forceUpload, forceDb }));
+    // 2026-12-10: 당사 채널도 화면에서 IPTV 셋톱 기준을 골랐으면(basis=iptv, kind=p2049 면 수도권 2049) 같은 값으로 내려받는다
+    const iptvName = iptvChannelOf(channelCode);
+    if (iptvName && params.get("basis") === "iptv") {
+      rows = await getIptvWeekRows(iptvName, params.get("kind") === "p2049" ? "p2049" : "household", week);
+      source = "db";
+    } else {
+      ({ source, rows } = await getScheduleGridRows(channel.id, channelCode, channel.primary_target, week, { forceUpload, forceDb }));
+    }
   } catch (e) {
     return NextResponse.json({ ok: false, message: e instanceof Error ? e.message : "조회 중 오류가 발생했습니다." }, { status: 500 });
   }
