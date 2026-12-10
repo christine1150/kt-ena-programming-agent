@@ -605,6 +605,7 @@ function Legend({
 /** 채널 기준 색 모드의 눈금 설명 — 경쟁채널은 계산식이 달라(연평균 이하 빨강·이상 파랑) 별도 문구를 쓴다. */
 function sideScaleText(side: SideState, meta: GridMeta | null, fmt: (v: number) => string): string {
   const name = side.channelName || "—";
+  if (meta?.source === "iptv") return `${name}(IPTV 셋톱): 녹색 계열, 가장 진한 색 = ${meta.channelAnnualAvgRating ? fmt(meta.channelAnnualAvgRating * 2) : "그 주 최댓값"}(최근 13주 평균×2)`;
   if (side.channelCode.startsWith("COMPETITOR::")) return `${name}(경쟁채널): 기준선 이하 빨강·이상 파랑, 가장 진한 색은 그 주 최댓값`;
   return `${name}: 가장 진한 색 = 채널 연평균×2 (${meta?.channelAnnualAvgRating ? fmt(meta.channelAnnualAvgRating * 2) : "연평균 없음 → 그 주 최댓값"})`;
 }

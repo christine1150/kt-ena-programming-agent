@@ -118,6 +118,8 @@ function parseTagChips(tags: string | null): TagChip[] {
 // 사용자 재지시(2026-09-22, 3차): "잘 안 나오는 시청률(빨강)은 아무리 진해도 흰 글씨 대신
 // 편성표 기본 글씨색을 쓰라" — 부정(빨강) 쪽은 배경이 아무리 진해져도 isDark를 항상 false로
 // 고정해 흰 글씨로 전환되지 않게 한다(긍정/파랑 쪽은 자사 채널과 동일하게 어두우면 흰 글씨 유지).
+/** IPTV 셋톱 자료는 닐슨(채널 로고색·파랑/빨강)과 헷갈리지 않게 녹색 계열 단색 그라데이션으로 칠한다(2026-12-10 사용자 지시). 같은 2단계 공식(옅음→이 색→더 진함). */
+const IPTV_HUE = "#16a34a"; // green-600
 const COMPETITOR_POSITIVE_HUE = "#3b82f6"; // blue-500 — ENA 등 자사 인디고 계열과 톤은 다르지만 같은 2단계 공식으로 계단감을 맞춘다.
 function competitorIntensityColor(rating: number, pivot: number | null, maxRating: number): { bg: string; isDark: boolean } {
   const white: [number, number, number] = [255, 255, 255];
@@ -524,7 +526,7 @@ export function ScheduleWeekGrid({
           {iptvCapable && (
             <div className="flex items-center gap-1.5 text-[10px] text-zinc-500 print:hidden">
               {iptvInfo?.only ? (
-                <span className="rounded-full bg-indigo-50 px-2 py-0.5 font-medium text-indigo-600" title="이 채널은 닐슨 자료가 없어 IPTV 셋톱 자료만 있습니다.">
+                <span className="rounded-full bg-green-50 px-2 py-0.5 font-medium text-green-700" title="이 채널은 닐슨 자료가 없어 IPTV 셋톱 자료만 있습니다.">
                   IPTV 셋톱 기준(닐슨 자료 없음)
                 </span>
               ) : (
@@ -555,7 +557,7 @@ export function ScheduleWeekGrid({
             </div>
           )}
           {source === "iptv" ? (
-            <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-medium text-indigo-600" title="TV INDEX IPTV 셋톱 방영 성과로 편성표를 구성했습니다. 일별·주간 값은 방영 시간 가중 평균이며 순위는 없습니다. 닐슨 시청률과 모집단이 달라 직접 비교하지 않습니다.">
+            <span className="rounded-full bg-green-50 px-2 py-0.5 text-[10px] font-medium text-green-700" title="TV INDEX IPTV 셋톱 방영 성과로 편성표를 구성했습니다. 일별·주간 값은 방영 시간 가중 평균이며 순위는 없습니다. 닐슨 시청률과 모집단이 달라 직접 비교하지 않습니다.">
               IPTV 셋톱 {iptvInfo?.kind === "p2049" ? "수도권 2049" : "가구"} 자료(부제·회차 없음)
             </span>
           ) : source === "upload" ? (
@@ -731,13 +733,15 @@ export function ScheduleWeekGrid({
                               ? { bg: "#ffffff", isDark: false }
                               : colorMode === "absolute"
                                 ? absoluteColor(rating)
-                                : isCompetitor
-                                  ? competitorIntensityColor(rating, boldThreshold, maxRating)
-                                  : intensityColor(themeColor, intensity);
+                                : source === "iptv"
+                                  ? intensityColor(IPTV_HUE, intensity)
+                                  : isCompetitor
+                                    ? competitorIntensityColor(rating, boldThreshold, maxRating)
+                                    : intensityColor(themeColor, intensity);
                       // 막대 모드: 칸 배경은 중립색으로 두고(글자가 항상 읽히게) 높낮이는 아래 막대로 보인다
                       const bg = barOn ? (rating === null ? "#fafafa" : "#ffffff") : shadeBg;
                       const isDark = barOn ? false : shadeDark;
-                      const bar = barOn && rating !== null && rating > 0 ? cellBarStyle(rating, intensityPivot, boldThreshold, isCompetitor ? COMPETITOR_POSITIVE_HUE : themeColor, maxRating, minPositiveRating) : null;
+                      const bar = barOn && rating !== null && rating > 0 ? cellBarStyle(rating, intensityPivot, boldThreshold, source === "iptv" ? IPTV_HUE : isCompetitor ? COMPETITOR_POSITIVE_HUE : themeColor, maxRating, minPositiveRating) : null;
                       const barH = BAR_H;
                       const mainText =
                         colorMode === "diff"
