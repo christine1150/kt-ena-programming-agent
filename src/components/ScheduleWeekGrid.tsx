@@ -464,8 +464,8 @@ export function ScheduleWeekGrid({
 
   return (
     <div id={printAreaId} className="dense-grid min-w-0 flex-1">
-      <div className="mb-2 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
+      <div className="mb-2 flex items-start justify-between gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5">
           {/* 사용자 지시(2026-09-20): "다른 주로 이동할 수 있는 메뉴를 추가해서 좌측에" —
               week prop 없이 쓰이는 자기관리 모드(Page 2 모달)에서만 보여준다(관리자 화면은
               이미 바깥에 주차 선택 드롭다운이 있어 중복이라 그대로 둔다). */}
@@ -505,11 +505,6 @@ export function ScheduleWeekGrid({
                   {weeklyStats.rating.toFixed(fourDecimals ? 4 : 3)}
                   {weeklyStats.rankText ? ` (${weeklyStats.rankText})` : ""}
                 </span>
-                {weeklyStats.source === "provisional_daily" && (
-                  <span className="ml-1 text-[11px] font-normal text-amber-600" title={weeklyStats.note ?? undefined}>
-                    잠정(공식 주간 값 미수신)
-                  </span>
-                )}
               </span>
             )}
           </p>
@@ -524,9 +519,9 @@ export function ScheduleWeekGrid({
               false면 실제로 반영된 것(태그·시각)만 정직하게 알린다. */}
           {/* 사용자 지시(2026-12-10): UHD·CMC TV·하이라이트 TV — IPTV 셋톱(가구) 기준이 기본, 수도권 2049 는 체크할 때만. 닐슨 자료가 없는 채널은 IPTV 만 있다. */}
           {iptvCapable && (
-            <div className="flex items-center gap-1.5 text-[10px] text-zinc-500 print:hidden">
+            <div className="flex shrink-0 items-center gap-1.5 whitespace-nowrap text-xs text-zinc-600 print:hidden">
               {iptvInfo?.only ? (
-                <span className="rounded-full bg-green-50 px-2 py-0.5 font-medium text-green-700" title="이 채널은 닐슨 자료가 없어 IPTV 셋톱 자료만 있습니다.">
+                <span className="rounded-full bg-green-600 px-2.5 py-1 font-semibold text-white" title="이 채널은 닐슨 자료가 없어 IPTV 셋톱 자료만 있습니다.">
                   IPTV 셋톱 기준(닐슨 자료 없음)
                 </span>
               ) : (
@@ -540,7 +535,7 @@ export function ScheduleWeekGrid({
                         type="button"
                         aria-pressed={eff === b}
                         onClick={() => setIptvPick({ ch: channelCode, basis: b, p2049: pickNow.p2049 })}
-                        className={`rounded-full px-2 py-0.5 ${eff === b ? "bg-zinc-800 font-semibold text-white" : "bg-zinc-100 hover:bg-zinc-200"}`}
+                        className={`rounded-full border px-3 py-1 font-semibold ${eff === b ? (b === "iptv" ? "border-green-600 bg-green-600 text-white shadow-sm" : "border-indigo-600 bg-indigo-600 text-white shadow-sm") : "border-zinc-300 bg-white text-zinc-500 hover:bg-zinc-50"}`}
                       >
                         {b === "iptv" ? "IPTV 셋톱" : "닐슨"}
                       </button>
@@ -557,7 +552,7 @@ export function ScheduleWeekGrid({
             </div>
           )}
           {source === "iptv" ? (
-            <span className="rounded-full bg-green-50 px-2 py-0.5 text-[10px] font-medium text-green-700" title="TV INDEX IPTV 셋톱 방영 성과로 편성표를 구성했습니다. 일별·주간 값은 방영 시간 가중 평균이며 순위는 없습니다. 닐슨 시청률과 모집단이 달라 직접 비교하지 않습니다.">
+            <span className="shrink-0 whitespace-nowrap rounded-full bg-green-100 px-2.5 py-1 text-xs font-semibold text-green-800 ring-1 ring-green-300" title="TV INDEX IPTV 셋톱 방영 성과로 편성표를 구성했습니다. 일별·주간 값은 방영 시간 가중 평균이며 순위는 없습니다. 닐슨 시청률과 모집단이 달라 직접 비교하지 않습니다.">
               IPTV 셋톱 {iptvInfo?.kind === "p2049" ? "수도권 2049" : "가구"} 자료
             </span>
           ) : source === "upload" ? (
