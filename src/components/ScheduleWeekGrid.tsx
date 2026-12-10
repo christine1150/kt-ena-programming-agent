@@ -38,7 +38,17 @@ export type ScheduleGridRow = {
   tags: string | null;
   matched_rating: number | null;
 };
-type DataSource = "upload" | "db" | "db+upload";
+type DataSource = "upload" | "db" | "db+upload" | "iptv";
+/** IPTV 셋톱 기준 보기가 있는 채널(UHD·CMC TV·하이라이트 TV) — 서버 scheduleGridIptv.ts 의 IPTV_BY_NAME 과 같은 목록 */
+const IPTV_CAPABLE = new Set(["UXN", "UMAX", "UHD Dream TV", "SBS NEX", "ASIA UHD", "CMCTV", "하이라이트TV"]);
+function iptvCapableChannel(code: string): boolean {
+  if (!code.startsWith("COMPETITOR::")) return code === "SKYUHD";
+  try {
+    return IPTV_CAPABLE.has(decodeURIComponent(code.slice("COMPETITOR::".length)));
+  } catch {
+    return false;
+  }
+}
 /** 불러온 한 주 편성표의 요약 — 상위 화면이 좌우 머리글·차이 색·범례를 만들 때 쓴다. key가 현재 선택과 다르면 쓰지 않는다. */
 export type GridMeta = {
   key: string;
@@ -230,7 +240,12 @@ export function ScheduleWeekGrid({
   // (ratings.rank, 닐슨 등위 SSOT)를 날짜별로 받아둔다.
   const [dailyStatsByDate, setDailyStatsByDate] = useState<Map<string, { rating: number | null; rank: number | null }>>(new Map());
   // 사용자 지시(2026-09-30): "주간 시청률과 주간 순위도 알고 있다면 날짜 옆에 적어주면 좋겠어"
-  const [weeklyStats, setWeeklyStats] = useState<{ rating: number | null; rankText: string | null; source: "official" | "provisional_daily" | "none"; note: string | null } | null>(null);
+  const [weeklyStats, setWeeklyStats] = useState<{ rating: number | null; rankText: string | null; source: "official" | "provisional_daily" | "iptv" | "none"; note: string | null } | null>(null);
+  // 사용자 지시(2026-12-10): UHD·CMC TV·하이라이트 TV 는 IPTV 셋톱 자료 중심(가구 기본, 수도권 2049 는 체크 시). 선택은 채널이 바뀌면 처음 상태로 돌아간다.
+  const [iptvPick, setIptvPick] = useState<{ ch: string; basis: "auto" | "nielsen" | "iptv"; p2049: boolean }>({ ch: channelCode, basis: "auto", p2049: false });
+  const pickNow = iptvPick.ch === channelCode ? iptvPick : { ch: channelCode, basis: "auto" as const, p2049: false };
+  const iptvCapable = iptvCapableChannel(channelCode);
+  const [iptvInfo, setIptvInfo] = useState<{ kind: "household" | "p2049"; hasP2049: boolean; only: boolean } | null>(null);
   const [dateByDow, setDateByDow] = useState<Map<number, string>>(new Map());
   const [resolvedWeek, setResolvedWeek] = useState<{ week: string; weekEnd: string } | null>(week && weekEnd ? { week, weekEnd } : null);
   // 사용자 지시(2026-09-20): "편성표 팝업에서 바로... 프린트하기" — 이 컴포넌트가 한 화면에
@@ -293,7 +308,8 @@ export function ScheduleWeekGrid({
     setDateByDow(new Map());
     setChannelAnnualAvgRating(null);
     onMetaRef.current?.(null);
-    const query = `${effectiveWeek ? `&week=${encodeURIComponent(effectiveWeek)}` : ""}${viewMode === "upload" ? "&view=upload" : viewMode === "db" ? "&view=db" : ""}`;
+    const iptvQuery = iptvCapable ? `${pickNow.basis !== "auto" ? `&basis=${pickNow.basis}` : ""}${pickNow.p2049 ? "&kind=p2049" : ""}` : "";
+    const query = `${iptvQuery}${effectiveWeek ? `&week=${encodeURIComponent(effectiveWeek)}` : ""}${viewMode === "upload" ? "&view=upload" : viewMode === "db" ? "&view=db" : ""}`;
     fetch(`${apiBase}/data?channel=${encodeURIComponent(channelCode)}${query}`)
       .then((r) => r.json())
       .then((body) => {
@@ -310,6 +326,7 @@ export function ScheduleWeekGrid({
         setSource(body.source ?? null);
         setHasUpload(body.hasUpload ?? false);
         setHasEpgData(body.hasEpgData ?? false);
+        setIptvInfo(body.iptv ? { kind: body.iptv.kind, hasP2049: body.iptv.hasP2049, only: body.iptv.only } : null);
         setChannelAnnualAvgRating(body.channelAnnualAvgRating ?? null);
         const dailyStats: { date: string; rating: number | null; rank: number | null }[] = body.dailyStats ?? [];
         setDailyStatsByDate(new Map(dailyStats.map((d) => [d.date, { rating: d.rating, rank: d.rank }])));
@@ -317,7 +334,7 @@ export function ScheduleWeekGrid({
         setDateByDow(new Map(rs.map((r) => [r.dow, r.broadcast_date])));
         if (body.week && body.weekEnd) setResolvedWeek({ week: body.week, weekEnd: body.weekEnd });
         onMetaRef.current?.({
-          key: `${channelCode}|${body.week ?? effectiveWeek ?? ""}|${viewMode}`,
+          key: `${channelCode}|${body.week ?? effectiveWeek ?? ""}|${viewMode}|${body.source === "iptv" ? (body.iptv?.kind ?? "iptv") : ""}`,
           channelCode,
           week: body.week ?? effectiveWeek ?? "",
           targetLabel: body.metricContext?.targetLabel ?? null,
@@ -342,7 +359,7 @@ export function ScheduleWeekGrid({
     return () => {
       cancelled = true;
     };
-  }, [apiBase, channelCode, effectiveWeek, viewMode, reloadKey, retryKey]);
+  }, [apiBase, channelCode, effectiveWeek, viewMode, reloadKey, retryKey, pickNow.basis, pickNow.p2049, iptvCapable]);
 
   // 가로 스크롤 동기화 등록(좌우 편성표가 같은 시간축·같은 위치를 보게 한다)
   useEffect(() => {
@@ -393,7 +410,8 @@ export function ScheduleWeekGrid({
   const viewSig = `${range}:${dayFilter ?? "all"}`;
   const fs = geo.fontScale;
   const today = kstToday();
-  const decimalsAll = channelCode === "SKYUHD" ? 4 : 3;
+  const fourDecimals = channelCode === "SKYUHD" || source === "iptv";
+  const decimalsAll = fourDecimals ? 4 : 3;
   // 키보드 이동·근거 패널용 칸 목록(화면에 그려지는 칸만, 요일별 시작 시각순 — 아래 렌더와 같은 정렬)
   const sortedByDow = new Map<number, ScheduleGridRow[]>();
   for (const [d, list] of byDow) sortedByDow.set(d, list.slice().sort((a, b) => a.start_time.localeCompare(b.start_time)));
@@ -480,7 +498,7 @@ export function ScheduleWeekGrid({
               <span className="ml-1.5 font-normal text-zinc-400">
                 : {weekOfMonthLabel(resolvedWeek.week)}{" "}
                 <span className="font-bold tabular-nums text-zinc-700">
-                  {weeklyStats.rating.toFixed(channelCode === "SKYUHD" ? 4 : 3)}
+                  {weeklyStats.rating.toFixed(fourDecimals ? 4 : 3)}
                   {weeklyStats.rankText ? ` (${weeklyStats.rankText})` : ""}
                 </span>
                 {weeklyStats.source === "provisional_daily" && (
@@ -500,7 +518,45 @@ export function ScheduleWeekGrid({
               파서로 올라간 파일 등)에도 잘못된 배지가 떴다. hasEpgData(scheduleGridSource.ts가
               업로드+EPG 합성 결과 기준으로 재계산)가 true일 때만 "회차·부제 반영"이라 말하고,
               false면 실제로 반영된 것(태그·시각)만 정직하게 알린다. */}
-          {source === "upload" ? (
+          {/* 사용자 지시(2026-12-10): UHD·CMC TV·하이라이트 TV — IPTV 셋톱(가구) 기준이 기본, 수도권 2049 는 체크할 때만. 닐슨 자료가 없는 채널은 IPTV 만 있다. */}
+          {iptvCapable && (
+            <div className="flex items-center gap-1.5 text-[10px] text-zinc-500 print:hidden">
+              {iptvInfo?.only ? (
+                <span className="rounded-full bg-indigo-50 px-2 py-0.5 font-medium text-indigo-600" title="이 채널은 닐슨 자료가 없어 IPTV 셋톱 자료만 있습니다.">
+                  IPTV 셋톱 기준(닐슨 자료 없음)
+                </span>
+              ) : (
+                <>
+                  <span>기준</span>
+                  {(["iptv", "nielsen"] as const).map((b) => {
+                    const eff = pickNow.basis === "auto" ? (channelCode === "SKYUHD" ? "nielsen" : "iptv") : pickNow.basis;
+                    return (
+                      <button
+                        key={b}
+                        type="button"
+                        aria-pressed={eff === b}
+                        onClick={() => setIptvPick({ ch: channelCode, basis: b, p2049: pickNow.p2049 })}
+                        className={`rounded-full px-2 py-0.5 ${eff === b ? "bg-zinc-800 font-semibold text-white" : "bg-zinc-100 hover:bg-zinc-200"}`}
+                      >
+                        {b === "iptv" ? "IPTV 셋톱" : "닐슨"}
+                      </button>
+                    );
+                  })}
+                </>
+              )}
+              {source === "iptv" && iptvInfo?.hasP2049 && (
+                <label className="flex cursor-pointer items-center gap-1" title="수도권 2049(IPTV 셋톱) 자료가 있는 채널만 선택할 수 있습니다.">
+                  <input type="checkbox" checked={pickNow.p2049} onChange={(e) => setIptvPick({ ch: channelCode, basis: pickNow.basis, p2049: e.target.checked })} className="h-3 w-3 rounded border-zinc-300" />
+                  수도권 2049 보기
+                </label>
+              )}
+            </div>
+          )}
+          {source === "iptv" ? (
+            <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-medium text-indigo-600" title="TV INDEX IPTV 셋톱 방영 성과로 편성표를 구성했습니다. 일별·주간 값은 방영 시간 가중 평균이며 순위는 없습니다. 닐슨 시청률과 모집단이 달라 직접 비교하지 않습니다.">
+              IPTV 셋톱 {iptvInfo?.kind === "p2049" ? "수도권 2049" : "가구"} 자료(부제·회차 없음)
+            </span>
+          ) : source === "upload" ? (
             <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-medium text-emerald-600">업로드 원본 그대로</span>
           ) : source === "db+upload" && hasEpgData ? (
             <span className="rounded-full bg-sky-50 px-2 py-0.5 text-[10px] font-medium text-sky-600" title="정확한 방영 시작~종료 시각은 시청률 데이터로 재구성하고, 업로드된 편성표·EPG 중 실제로 있는 회차·부제·본방/재방 태그를 덧붙였습니다.">
@@ -541,7 +597,7 @@ export function ScheduleWeekGrid({
         {showExport && rows.length > 0 && (
           <div className="flex shrink-0 items-center gap-1 print:hidden">
             <a
-              href={`${apiBase}/export?channel=${encodeURIComponent(channelCode)}&week=${resolvedWeek.week}${viewMode === "upload" ? "&view=upload" : viewMode === "db" ? "&view=db" : ""}`}
+              href={`${apiBase}/export?channel=${encodeURIComponent(channelCode)}&week=${resolvedWeek.week}${iptvCapable && pickNow.basis !== "auto" ? `&basis=${pickNow.basis}` : ""}${iptvCapable && pickNow.p2049 ? "&kind=p2049" : ""}${viewMode === "upload" ? "&view=upload" : viewMode === "db" ? "&view=db" : ""}`}
               title="엑셀 다운로드"
               aria-label="엑셀 다운로드"
               className="flex h-7 w-7 items-center justify-center rounded-lg border border-zinc-300 text-zinc-500 hover:bg-zinc-50"
@@ -619,7 +675,7 @@ export function ScheduleWeekGrid({
                         className="text-[11px] font-bold tabular-nums"
                         style={{ color: isAboveAnnual ? NARRATIVE_UP_COLOR : "#27272a" }}
                       >
-                        {dayStat.rating.toFixed(channelCode === "SKYUHD" ? 4 : 3)}
+                        {dayStat.rating.toFixed(fourDecimals ? 4 : 3)}
                         {/* 사용자 지시(2026-09-30): "시청률과 순위 사이는 띄어쓰기를 해줘" */}
                         {dayStat.rank !== null ? ` (${dayStat.rank}위)` : ""}
                       </div>
@@ -699,7 +755,7 @@ export function ScheduleWeekGrid({
                       const ratingMax = density === "value" ? 22 : density === "title" ? 12 : 16;
                       const nameColor = isDark ? "#ffffff" : "#27272a"; // zinc-800
                       const ratingColor = isZero ? (isDark ? "#e4e4e7" : "#a1a1aa") : isDark ? "#ffffff" : "#18181b";
-                      const decimals = channelCode === "SKYUHD" ? 4 : 3;
+                      const decimals = fourDecimals ? 4 : 3;
                       const { title, subtitle } = splitProgramTitleSubtitle(r.program_name_raw);
                       const { episode } = extractEpisodeTag(r.tags);
                       const chips = parseTagChips(r.tags);

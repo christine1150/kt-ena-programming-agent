@@ -70,7 +70,7 @@ export function weekWord(weekStart: string | null | undefined, today: string): s
 
 // ───────────── 좌우 비교 모드 ─────────────
 
-export type GridSource = "upload" | "db" | "db+upload";
+export type GridSource = "upload" | "db" | "db+upload" | "iptv";
 
 export interface SideMeta {
   channelCode: string;
@@ -107,10 +107,11 @@ export const SOURCE_LABEL: Record<GridSource, string> = {
   upload: "업로드 원본(계획 문서)",
   db: "DB 재구성(실제 방송 기록)",
   "db+upload": "DB 재구성 + 업로드 회차·부제",
+  iptv: "IPTV 셋톱(실제 방송 기록)",
 };
 
 const isPlanLike = (s: GridSource | null) => s === "upload";
-const isActualLike = (s: GridSource | null) => s === "db" || s === "db+upload";
+const isActualLike = (s: GridSource | null) => s === "db" || s === "db+upload" || s === "iptv";
 
 export function compareSides(l: SideMeta, r: SideMeta): CompareReading {
   const sameChannel = l.channelCode === r.channelCode;

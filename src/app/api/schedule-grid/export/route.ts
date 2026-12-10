@@ -15,6 +15,7 @@ import {
   type ScheduleGridSource,
 } from "@/lib/scheduleGridSource";
 import { buildScheduleGridExcelBuffer } from "@/lib/scheduleGridExcel";
+import { getIptvWeekRows, iptvChannelOf, isIptvOnly } from "@/lib/scheduleGridIptv";
 
 export async function GET(request: Request) {
   const session = await getCurrentSession();
@@ -36,7 +37,11 @@ export async function GET(request: Request) {
     const competitorName = decodeCompetitorScheduleCode(channelCode);
     let rows: ScheduleGridSourceRow[];
     try {
-      rows = await getCompetitorWeekScheduleRows(competitorName, week);
+      // 2026-12-10: UHD·CMC TV·하이라이트 TV 는 화면과 같이 IPTV 셋톱 기준이 기본(basis=nielsen 이면 닐슨, kind=p2049 면 수도권 2049)
+      const iptvName = iptvChannelOf(channelCode);
+      rows = iptvName && (params.get("basis") !== "nielsen" || isIptvOnly(iptvName))
+        ? await getIptvWeekRows(iptvName, params.get("kind") === "p2049" ? "p2049" : "household", week)
+        : await getCompetitorWeekScheduleRows(competitorName, week);
     } catch (e) {
       return NextResponse.json({ ok: false, message: e instanceof Error ? e.message : "조회 중 오류가 발생했습니다." }, { status: 500 });
     }

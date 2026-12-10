@@ -19,6 +19,19 @@ import {
   getAllRegisteredCompetitorNames,
   encodeCompetitorScheduleCode,
 } from "@/lib/scheduleGridSource";
+import { IPTV_ONLY_COMPETITOR_NAMES, getIptvWeeks, hasIptvP2049, iptvChannelOf, isIptvOnly } from "@/lib/scheduleGridIptv";
+
+/** 닐슨 주 목록에 IPTV 주를 합친다(2026-12-10: UHD·CMC TV·하이라이트 TV 는 IPTV 셋톱 기준 보기가 있다). IPTV 전용 채널은 IPTV 주만 쓴다. */
+async function withIptv(channelCode: string, nielsenWeeks: { weekStart: string; weekEnd: string; hasUpload: boolean }[]) {
+  const iptvName = iptvChannelOf(channelCode);
+  if (!iptvName) return { weeks: nielsenWeeks, iptv: null };
+  const only = isIptvOnly(iptvName);
+  const iw = await getIptvWeeks(iptvName);
+  const map = new Map((only ? [] : nielsenWeeks).map((w) => [w.weekStart, w]));
+  for (const w of iw) if (!map.has(w.weekStart)) map.set(w.weekStart, w);
+  const weeks = [...map.values()].sort((a, b) => (a.weekStart < b.weekStart ? 1 : -1));
+  return { weeks, iptv: { channelName: iptvName, only, hasP2049: await hasIptvP2049(iptvName) } };
+}
 
 const ALL_CHANNEL_CODES = ["ENA", "ENA_DRAMA", "ENA_PLAY", "ENA_STORY", "OLIFE", "ONCE", "SKYUHD"];
 
@@ -47,13 +60,13 @@ export async function GET(request: Request) {
   // 있게" — 등록된 경쟁채널명 전체(우리 7개 채널 중 어느 채널의 목록이든)를 드롭다운 후보로
   // 함께 내려준다.
   const competitorNames = await getAllRegisteredCompetitorNames();
-  const allCompetitors = competitorNames.map((name) => ({ code: encodeCompetitorScheduleCode(name), name }));
+  const allCompetitors = [...new Set([...competitorNames, ...IPTV_ONLY_COMPETITOR_NAMES])].sort((a, b) => a.localeCompare(b, "ko")).map((name) => ({ code: encodeCompetitorScheduleCode(name), name }));
 
   if (isCompetitorScheduleCode(channelCode)) {
     const competitorName = decodeCompetitorScheduleCode(channelCode);
     try {
-      const weeks = await getCompetitorScheduleWeeks(competitorName);
-      return NextResponse.json({ ok: true, channelName: competitorName, themeColor: "#71717a", weeks, allChannels, allCompetitors });
+      const { weeks, iptv } = await withIptv(channelCode, await getCompetitorScheduleWeeks(competitorName));
+      return NextResponse.json({ ok: true, channelName: competitorName, themeColor: "#71717a", weeks, iptv, allChannels, allCompetitors });
     } catch (e) {
       return NextResponse.json({ ok: false, message: e instanceof Error ? e.message : "조회 중 오류가 발생했습니다." }, { status: 500 });
     }
@@ -63,8 +76,8 @@ export async function GET(request: Request) {
   if (!channel) return NextResponse.json({ ok: false, message: "채널을 찾지 못했습니다." }, { status: 400 });
 
   try {
-    const weeks = await getScheduleGridWeeks(channel.id);
-    return NextResponse.json({ ok: true, channelName: channel.name, themeColor: channel.theme_color, weeks, allChannels, allCompetitors });
+    const { weeks, iptv } = await withIptv(channelCode, await getScheduleGridWeeks(channel.id));
+    return NextResponse.json({ ok: true, channelName: channel.name, themeColor: channel.theme_color, weeks, iptv, allChannels, allCompetitors });
   } catch (e) {
     return NextResponse.json({ ok: false, message: e instanceof Error ? e.message : "조회 중 오류가 발생했습니다." }, { status: 500 });
   }

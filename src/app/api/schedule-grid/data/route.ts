@@ -22,6 +22,7 @@ import {
 } from "@/lib/scheduleGridSource";
 import { buildWeeklyView } from "@/lib/metrics";
 import { fetchOfficialPeriodRow } from "@/lib/metrics/officialPeriod";
+import { getIptvStats, getIptvWeekRows, hasIptvP2049, iptvChannelOf, isIptvOnly, type IptvKind } from "@/lib/scheduleGridIptv";
 import { resolveRankSheetTargetLabel } from "@/lib/targetResolution";
 
 const RANK_UNIVERSE = "닐슨 랭킹 시트 전체 채널";
@@ -54,6 +55,39 @@ export async function GET(request: Request) {
   // 사용자 지시(2026-09-22): "우리가 분석 가능한 모든 경쟁채널을 선택할 수 있게" — 경쟁채널
   // 코드(COMPETITOR::이름)면 우리 채널 조회 경로 대신 경쟁채널 전용 조회로 분기한다. 업로드
   // 병합·연간 평균 등 우리 채널 전용 기능은 적용하지 않는다(경쟁채널엔 해당 데이터 자체가 없음).
+  // 사용자 지시(2026-12-10): UHD 채널·CMC TV·하이라이트 TV 는 IPTV 셋톱(TV INDEX) 자료 중심으로 — 가구가 기본, 수도권 2049 는 선택(kind=p2049).
+  // 닐슨 자료가 없는 CMC TV·하이라이트 TV 는 항상 IPTV, 나머지 UHD 경쟁채널은 기본이 IPTV(basis=nielsen 이면 닐슨), skyUHD 는 닐슨이 기본.
+  const iptvName = iptvChannelOf(channelCode);
+  if (iptvName) {
+    const basis = params.get("basis") ?? (channelCode === "SKYUHD" ? "nielsen" : "iptv");
+    if (basis === "iptv" || isIptvOnly(iptvName)) {
+      try {
+        const p2049Ok = await hasIptvP2049(iptvName);
+        const kind: IptvKind = params.get("kind") === "p2049" && p2049Ok ? "p2049" : "household";
+        const [rows, st] = await Promise.all([getIptvWeekRows(iptvName, kind, week), getIptvStats(iptvName, kind, week)]);
+        const name = isCompetitorScheduleCode(channelCode) ? decodeCompetitorScheduleCode(channelCode) : iptvName;
+        return NextResponse.json({
+          ok: true,
+          channelName: name,
+          themeColor: "#71717a",
+          source: "iptv" as const,
+          hasUpload: false,
+          hasEpgData: false,
+          week,
+          weekEnd: addDaysStr(week, 6),
+          channelAnnualAvgRating: st.baseRating,
+          dailyStats: st.dailyStats,
+          weeklyStats: { rating: st.weeklyRating, rankText: null, source: "iptv" as const, note: "IPTV 셋톱 방영 시간 가중 평균(순위 없음)" },
+          metricContext: { targetLabel: kind === "p2049" ? "IPTV 셋톱 수도권 2049" : "IPTV 셋톱 가구" },
+          iptv: { channelName: iptvName, kind, hasP2049: p2049Ok, only: isIptvOnly(iptvName) },
+          rows,
+        });
+      } catch (e) {
+        return NextResponse.json({ ok: false, message: e instanceof Error ? e.message : "조회 중 오류가 발생했습니다." }, { status: 500 });
+      }
+    }
+  }
+
   if (isCompetitorScheduleCode(channelCode)) {
     try {
       const competitorName = decodeCompetitorScheduleCode(channelCode);
