@@ -20,6 +20,7 @@ import {
   OVERSEAS_QUOTA,
   OVERSEAS_REQUIRE,
   PROGRAM_NEWS,
+  ENA_PROGRAM_QUOTE,
   PROGRAM_NEWS_CATEGORY,
   ROUNDUP,
   ROUNDUP_PENALTY,
@@ -390,7 +391,7 @@ export function rankAll(cands: NewsCandidate[], now: number): RankedPool[] {
   };
   // 프로그램 성과·편성 기사는 걸린 검색어와 상관없이 '방송가 소식'에서 겨룬다(정책·마켓·해외 분류는 그대로)
   const movable = new Set(["KT 및 계열사 소식", "OTT", "업계동향"]);
-  const placed = cands.map((c) => (movable.has(c.category) && PROGRAM_NEWS.test(c.title) ? { ...c, category: PROGRAM_NEWS_CATEGORY } : c));
+  const placed = cands.map((c) => (movable.has(c.category) && (PROGRAM_NEWS.test(c.title) || (c.category === "KT 및 계열사 소식" && ENA_PROGRAM_QUOTE.test(c.title))) ? { ...c, category: PROGRAM_NEWS_CATEGORY } : c));
   for (const cfg of CATEGORIES) push(cfg.category, cfg.quota, rankCategory(placed.filter((c) => c.category === cfg.category), cfg, now));
   push(OVERSEAS_CATEGORY, OVERSEAS_QUOTA, rankCategory(placed.filter((c) => c.category === OVERSEAS_CATEGORY), { boost: OVERSEAS_BOOST, exclude: OVERSEAS_EXCLUDE, require: OVERSEAS_REQUIRE }, now));
   return pools;

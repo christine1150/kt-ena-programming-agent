@@ -385,6 +385,16 @@ ok("지금 건강 문제 기사는 위험 신호로 선정", !isLowValueCastTitl
   ok("ENA 캐스팅 기사끼리는 바꾸지 않고, 같은 소식(세종 이전)·해외에 실린 소식(래드포드)은 더하지 않음", m.added.length === 0 && !m.items.some((x) => x.url === "n2"));
 }
 
+// 수동 클리핑 12/10 대조
+{
+  const pl = rankAll([c("KT 및 계열사 소식", "차유나, ENA '크래시2 : 분노의 도로'서 김하나 역 열연…강렬한 존재감"), c("KT 및 계열사 소식", "KT, 에릭슨과 AI 기지국 협력")], NOW);
+  const kt = pl.find((p) => p.category === "KT 및 계열사 소식")!;
+  ok("ENA 작품 소개 기사는 KT 소식이 아니라 방송가 소식으로 옮김", !kt.ranked.some((r) => r.title.includes("차유나")) && pl.find((p) => p.category === "방송가 소식")!.ranked.some((r) => r.title.includes("차유나")));
+  const bs = CATEGORIES.find((x) => x.category === "방송가 소식")!;
+  const rk = rankCategory(["크래시2 문희, 몸 사리지 않는 열연", "ENA '크래시2' 4회 시청률 4.4%, 자체 최고"].map((t) => c(bs.category, t)), bs, NOW);
+  ok("연기 호평·존재감 기사는 시청률 기록 기사보다 뒤", rk[0]?.title.includes("시청률"));
+}
+
 // 관리자 명단 글 형식
 const pr = parseRosterText("# 주석\n예정 | 크래시2 | 이민기, 곽선영\n지난 | 연애박사 | 추영우\n솔로 | 나는 SOLO\n\n예정 | 크래시2 | 이민기");
 ok("명단 글 읽기(중복 이름 한 번만)", pr.errors.length === 0 && pr.entries.length === 4 && pr.entries[3].scope === "solo" && pr.entries[3].name === "");

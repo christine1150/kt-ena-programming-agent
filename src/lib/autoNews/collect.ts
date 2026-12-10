@@ -289,7 +289,9 @@ export async function buildDailyNews(
   const withCast = insertCastIssues(pickByRules(collected.pools), collected, opts.roster ?? CAST_ROSTER);
   // 위험 기사 표시("확인 필요"·"중대 사안 · 편성 제외 검토")는 잘린 제목을 되살린 뒤에 붙인다
   // 사용자 지시(2026-11-16): 말머리([진단]·[단독] 등)는 빼고 제목 내용이 잘 보이게
-  const picked = (await completeTitles(withCast.items)).map((it) => ({ ...it, title: stripTitleTags(it.title) })).map((it) =>
+  // 제목이 잘린 채로 비교한 같은 소식(고현정 표절 의혹 방송가↔출연자 이슈, 2026-12-10)은 복원된 제목으로 한 번 더 걸러 먼저 실린 쪽만 남긴다
+  const full = (await completeTitles(withCast.items)).map((it) => ({ ...it, title: stripTitleTags(it.title) }));
+  const picked = full.filter((it, i) => !full.slice(0, i).some((p) => p.url === it.url || (p.category !== OVERSEAS_CATEGORY && it.category !== OVERSEAS_CATEGORY && sameStory(p.title, it.title)))).map((it) =>
     it.category === CAST_RISK_CATEGORY && withCast.labels.has(it.url) ? { ...it, title: `${it.title} (${withCast.labels.get(it.url)})` } : it
   );
   const useLlm = opts.useLlm ?? process.env.AUTO_NEWS_USE_LLM !== "0";
