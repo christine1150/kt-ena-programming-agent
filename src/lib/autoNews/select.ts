@@ -430,7 +430,7 @@ export function pickByRules(pools: RankedPool[]): PublishItem[] {
       const seen = new Map<string, number>();
       const lead = p.ranked.filter((r) => {
         const f = headlineField(r.title);
-        if (f === "기타" || (seen.get(f) ?? 0) >= (f === "국제" ? 2 : 1)) return false;
+        if (f === "기타" || (seen.get(f) ?? 0) >= 1) return false;
         seen.set(f, (seen.get(f) ?? 0) + 1);
         return true;
       });
