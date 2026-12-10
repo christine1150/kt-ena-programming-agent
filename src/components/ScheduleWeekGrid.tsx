@@ -558,7 +558,7 @@ export function ScheduleWeekGrid({
           )}
           {source === "iptv" ? (
             <span className="rounded-full bg-green-50 px-2 py-0.5 text-[10px] font-medium text-green-700" title="TV INDEX IPTV 셋톱 방영 성과로 편성표를 구성했습니다. 일별·주간 값은 방영 시간 가중 평균이며 순위는 없습니다. 닐슨 시청률과 모집단이 달라 직접 비교하지 않습니다.">
-              IPTV 셋톱 {iptvInfo?.kind === "p2049" ? "수도권 2049" : "가구"} 자료(부제·회차 없음)
+              IPTV 셋톱 {iptvInfo?.kind === "p2049" ? "수도권 2049" : "가구"} 자료
             </span>
           ) : source === "upload" ? (
             <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-medium text-emerald-600">업로드 원본 그대로</span>
@@ -576,7 +576,7 @@ export function ScheduleWeekGrid({
             </span>
           ) : source === "db" ? (
             <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-medium text-amber-600" title="시청률 데이터로 자동 구성 — 부제·회차·본방/재방 정보는 편성표 파일을 올려야 표시됩니다.">
-              DB 시청률로 자동 구성(부제·회차 없음)
+              DB 시청률로 자동 구성
             </span>
           ) : null}
           {hasUpload && (
