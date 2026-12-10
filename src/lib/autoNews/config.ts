@@ -12,6 +12,8 @@ export interface CategoryConfig {
   boost: [RegExp, number][];
   /** 제목에 있으면 제외 */
   exclude?: RegExp;
+  /** 매체(주소·이름)가 맞으면 가산 — 일간 주요 뉴스에서 지상파·뉴스 채널 기사를 앞에 둔다 */
+  hostBoost?: [RegExp, number];
   /** 제목에 반드시 있어야 하는 표현(검색어가 넓어 엉뚱한 기사가 섞이는 분류용) */
   require?: RegExp;
   /** 제외어를 작은따옴표 안 작품명을 뺀 제목에서 본다(작품명에 '결혼'·'이혼'이 든 방송가 소식용, 2026-11-24) */
@@ -261,6 +263,29 @@ export const OVERSEAS_EXCLUDE =
 /** 해외 기사는 방송·영화 업계 표현이나 주요 미디어 그룹이 제목에 있어야 한다(업계지에 실린 타 업종 기사 제외) */
 export const OVERSEAS_REQUIRE =
   /\bJames Bond|\b007\b|Batman|Superman|Spider-Man|Star Wars|Marvel|\bTV\b|television|film|movie|cinema|stream|studio|series|box office|broadcast|network|Hollywood|content|drama|animation|anime|Warner|WBD|Paramount|Skydance|Disney|NBCU|Universal|Comcast|Sony|CBS|BBC|ITV|Channel 4|Sky\b|HBO|Netflix|Amazon|MGM|Apple|Lionsgate|Fox\b|AMC|A24|Canal\+|Banijay|Fremantle|YouTube|Peacock|SAG-AFTRA|WGA|guild|MIPCOM|MIPTV|FilMart|Korea/i;
+
+/**
+ * 일간 주요 뉴스(사용자 지시 2026-12-10): 해외 방송·영화 아래에, 업계 소식이 아니라 지상파·뉴스 전문채널이 헤드라인으로 다룰 일간 주요 뉴스와 특별한 소식을 함께 보게 한다.
+ * 중요도는 ① 여러 매체가 같은 소식을 쓴 정도(묶음 coverage) ② 속보·정치·사건사고·재난·경제 지표 같은 표현 ③ 지상파·뉴스 채널 기사에 가산으로 가린다.
+ * 연예·스포츠·광고·생활 가십은 뺀다(방송가·업계동향 분류에서 이미 다룸).
+ */
+export const HEADLINE_CATEGORY = "일간 주요 뉴스";
+export const HEADLINE_QUOTA = 5;
+export const HEADLINE_QUERIES = ["속보", "[속보] 대통령", "국회 본회의 통과", "헌법재판소 대법원 선고", "정상회담 외교 발표", "북한 미사일 도발", "정부 긴급 대책 발표", "사망 사고 참사", "화재 붕괴 폭발 사고", "지진 태풍 폭설 한파 특보", "물가 금리 환율 한국은행", "역대 최초 사상 최대", "미국 대통령 트럼프 발표", "중동 우크라이나 전쟁 휴전", "노벨상 세계 최초 한국", "검찰 경찰 압수수색 구속"];
+export const HEADLINE_BROADCAST_HOSTS = /(?:^|\.)(?:kbs\.co\.kr|imbc\.com|sbs\.co\.kr|ytn\.co\.kr|jtbc\.co\.kr|yonhapnewstv\.co\.kr|mbn\.co\.kr|tvchosun\.com|ichannela\.com|ebs\.co\.kr|news1\.kr|yna\.co\.kr|newsis\.com)$/i;
+export const HEADLINE_CONFIG: Omit<CategoryConfig, "category" | "queries" | "quota"> = {
+  boost: [
+    [/속보|긴급|단독/, 4],
+    [/대통령|국회|총리|헌법재판소|헌재|대법원|검찰|국정원|정상회담|외교|북한|미사일|계엄|탄핵/, 3],
+    [/사망|숨져|붕괴|화재|폭발|지진|태풍|폭설|한파|산불|참사|실종|추락|테러|총격/, 3],
+    [/발표|결정|통과|선고|확정|합의|체결|휴전|타결/, 1],
+    [/역대|사상 처음|사상 최|세계 최초|국내 최초|최대 규모|최악|노벨/, 3],
+    [/금리|환율|물가|성장률|한국은행|기준금리|고용률/, 2],
+  ],
+  // 연예·스포츠·광고·생활 가십·맛집·운세·부동산 매물성 기사는 일간 주요 뉴스가 아니다
+  exclude: /배우|가수|아이돌|걸그룹|보이그룹|드라마|예능|시청률|열애|결혼|이혼|컴백|콘서트|팬미팅|프로야구|프로농구|프로배구|축구|야구|골프|올림픽 대표|리그|이벤트|프로모션|할인|출시|신제품|분양|맛집|여행|레시피|운세|화보|광고|캠페인|OTT|넷플릭스|티빙|웨이브/,
+  hostBoost: [HEADLINE_BROADCAST_HOSTS, 3],
+};
 
 /** 출연자 이슈 분류(4단계에서 명단과 함께 사용) — 제목에 이 표현이 있을 때만 후보가 된다 */
 export const CAST_RISK_CATEGORY = "출연자 이슈";

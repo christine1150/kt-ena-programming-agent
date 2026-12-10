@@ -2,7 +2,7 @@
 // 근거: 수동 클리핑 11/24의 절반이 09~10시 기사였고, 이틀 집계에서 하루 몫 새 소식은 07:30까지 60~71%, 10:30까지 91~93%가 나왔다.
 // 해외 기사는 더하지 않는다(번역 LLM을 부르지 않으려고 — 해외 피드는 미국 저녁 시간이라 07:30 이후 새 기사도 적다).
 // 예외: ENA 하루 2건 상한이 찼을 때 시청률 기록·정규 편성 같은 ENA 소식이 새로 나오면 07:30에 실린 ENA 캐스팅·줄거리 기사와 바꾼다(2026-11-25).
-import { CAST_RISK_CATEGORY, CATEGORIES, ENA_DAILY_MAX, ENA_MAIN_PROGRAMS, ENA_RELATED, ENA_STRONG, OVERSEAS_CATEGORY } from "./config";
+import { CAST_RISK_CATEGORY, CATEGORIES, ENA_DAILY_MAX, ENA_MAIN_PROGRAMS, ENA_RELATED, ENA_STRONG, HEADLINE_CATEGORY, OVERSEAS_CATEGORY } from "./config";
 import { ONE_DAY_TOPICS, TOPIC_CAPS, sameStory, type PublishItem } from "./select";
 import { sameIncidentTitle } from "./cast";
 
@@ -22,7 +22,7 @@ const isWeakEna = (it: PublishItem) => countsEna(it) && !ENA_STRONG.test(bare(it
 function categoryRank(cat: string): number {
   const order = CATEGORIES.map((c) => c.category);
   order.splice(order.indexOf("방송가 소식") + 1, 0, CAST_RISK_CATEGORY);
-  order.push(OVERSEAS_CATEGORY);
+  order.push(OVERSEAS_CATEGORY, HEADLINE_CATEGORY);
   const i = order.indexOf(cat);
   return i < 0 ? order.length : i;
 }

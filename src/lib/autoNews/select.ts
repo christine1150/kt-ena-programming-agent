@@ -21,6 +21,9 @@ import {
   OVERSEAS_REQUIRE,
   PROGRAM_NEWS,
   ENA_PROGRAM_QUOTE,
+  HEADLINE_CATEGORY,
+  HEADLINE_CONFIG,
+  HEADLINE_QUOTA,
   PROGRAM_NEWS_CATEGORY,
   ROUNDUP,
   ROUNDUP_PENALTY,
@@ -313,8 +316,9 @@ export function mentionsKeyPerson(c: Pick<NewsCandidate, "title" | "summary">): 
   return KEY_PEOPLE.test(c.title) || (!!c.summary && KEY_PEOPLE.test(`${c.title} ${c.summary}`));
 }
 
-function baseScore(c: NewsCandidate, boost: [RegExp, number][], now: number): number {
+function baseScore(c: NewsCandidate, boost: [RegExp, number][], now: number, hostBoost?: [RegExp, number]): number {
   let s = 0;
+  if (hostBoost && hostBoost[0].test(c.publisher)) s += hostBoost[1];
   for (const [re, w] of boost) if (re.test(c.title)) s += w;
   // 꼭 보는 거래처 인물 기사는 어느 분류든 맨 앞으로(사용자 지시 2026-11-24)
   if (mentionsKeyPerson(c)) s += KEY_PEOPLE_BOOST;
@@ -364,11 +368,11 @@ function globallyExcluded(title: string, globalExclude: RegExp): boolean {
 }
 
 /** 분류 하나의 후보를 걸러 점수순으로 정렬한다(대표 기사만) */
-export function rankCategory(cands: NewsCandidate[], cfg: Pick<CategoryConfig, "boost" | "exclude" | "require" | "excludeOutsideQuotes">, now: number, globalExclude: RegExp = GLOBAL_EXCLUDE): ScoredCandidate[] {
+export function rankCategory(cands: NewsCandidate[], cfg: Pick<CategoryConfig, "boost" | "exclude" | "require" | "excludeOutsideQuotes" | "hostBoost">, now: number, globalExclude: RegExp = GLOBAL_EXCLUDE): ScoredCandidate[] {
   const excluded = (t: string) => !!cfg.exclude?.test(cfg.excludeOutsideQuotes ? unquotedTitle(t) : t);
   // 꼭 보는 거래처 인물 기사는 분류별 제외·필수어 규칙을 건너뛴다(사진·부고 같은 전체 제외는 그대로)
   const kept = cands.filter((c) => !globallyExcluded(c.title, globalExclude) && (mentionsKeyPerson(c) || (!excluded(c.title) && (!cfg.require || cfg.require.test(c.title)))));
-  const scored = kept.map((c) => ({ ...c, score: baseScore(c, cfg.boost, now), coverage: 1 }));
+  const scored = kept.map((c) => ({ ...c, score: baseScore(c, cfg.boost, now, cfg.hostBoost), coverage: 1 }));
   return clusterStories(scored)
     .map((c) => ({ ...c, score: c.score + Math.min(4, c.coverage - 1) }))
     .sort((a, b) => b.score - a.score || (b.publishedAt ?? "").localeCompare(a.publishedAt ?? ""));
@@ -394,6 +398,8 @@ export function rankAll(cands: NewsCandidate[], now: number): RankedPool[] {
   const placed = cands.map((c) => (movable.has(c.category) && (PROGRAM_NEWS.test(c.title) || (c.category === "KT 및 계열사 소식" && ENA_PROGRAM_QUOTE.test(c.title))) ? { ...c, category: PROGRAM_NEWS_CATEGORY } : c));
   for (const cfg of CATEGORIES) push(cfg.category, cfg.quota, rankCategory(placed.filter((c) => c.category === cfg.category), cfg, now));
   push(OVERSEAS_CATEGORY, OVERSEAS_QUOTA, rankCategory(placed.filter((c) => c.category === OVERSEAS_CATEGORY), { boost: OVERSEAS_BOOST, exclude: OVERSEAS_EXCLUDE, require: OVERSEAS_REQUIRE }, now));
+  // 일간 주요 뉴스는 맨 끝 — 연예·업계 분류에 이미 실린 기사와 같은 소식은 앞 분류에만 남는다
+  push(HEADLINE_CATEGORY, HEADLINE_QUOTA, rankCategory(placed.filter((c) => c.category === HEADLINE_CATEGORY), HEADLINE_CONFIG, now));
   return pools;
 }
 

@@ -1,5 +1,5 @@
 // 주요 뉴스 자동 선정 순수 함수 검사 — 실행: npm run test:auto-news
-import { CATEGORIES, CLICKBAIT, KEY_PEOPLE, OVERSEAS_CATEGORY, kstDayStartIso } from "../src/lib/autoNews/config";
+import { CATEGORIES, HEADLINE_CATEGORY, CLICKBAIT, KEY_PEOPLE, OVERSEAS_CATEGORY, kstDayStartIso } from "../src/lib/autoNews/config";
 import { isCleanTranslation, kstYmd, staleByUrlDate, urlYmd } from "../src/lib/autoNews/collect";
 import { buildCastQueries, castDisplayTitle, castLabel, isLowValueCastTitle, isShowRecapRisk, classifyCast, nameInTitle, pickCastIssues, type CastEntry } from "../src/lib/autoNews/cast";
 import { fullTitleFromHtml, insertCastIssues, stripTitleTags } from "../src/lib/autoNews/collect";
@@ -393,6 +393,12 @@ ok("지금 건강 문제 기사는 위험 신호로 선정", !isLowValueCastTitl
   const bs = CATEGORIES.find((x) => x.category === "방송가 소식")!;
   const rk = rankCategory(["크래시2 문희, 몸 사리지 않는 열연", "ENA '크래시2' 4회 시청률 4.4%, 자체 최고"].map((t) => c(bs.category, t)), bs, NOW);
   ok("연기 호평·존재감 기사는 시청률 기록 기사보다 뒤", rk[0]?.title.includes("시청률"));
+}
+
+// 일간 주요 뉴스(2026-12-10)
+{
+  const hl = rankAll([c(HEADLINE_CATEGORY, "[속보] 대법원, 전원합의체 선고…역대 최초 판단"), c(HEADLINE_CATEGORY, "배우 김모씨 열애 인정"), c(HEADLINE_CATEGORY, "정부, 한파 특보 속 긴급 대책 발표")], NOW).find((p) => p.category === HEADLINE_CATEGORY)!;
+  ok("일간 주요 뉴스는 해외 분류 뒤에 두고 연예 기사는 뺌", hl.quota === 5 && hl.ranked.length === 2 && hl.ranked[0].title.includes("속보"));
 }
 
 // 관리자 명단 글 형식

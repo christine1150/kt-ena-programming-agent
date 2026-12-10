@@ -2,7 +2,7 @@
 // 선정은 규칙 점수(select.ts)가 전담하고, LLM은 고른 해외 기사 제목 번역에만 하루 한 번 쓴다(OpenAI 한도가 작다 — 사용자 2026-11-15).
 // LLM이 실패하면 해외 제목만 원문으로 나간다.
 import { callOpenAiJsonSynthesis } from "@/lib/llmSynthesis";
-import { CATEGORIES, OVERSEAS_CATEGORY, OVERSEAS_FEEDS, OVERSEAS_MAX_AGE_HOURS } from "./config";
+import { CATEGORIES, HEADLINE_CATEGORY, HEADLINE_QUERIES, OVERSEAS_CATEGORY, OVERSEAS_FEEDS, OVERSEAS_MAX_AGE_HOURS } from "./config";
 import { mapWithConcurrency } from "@/lib/concurrency";
 import { CAST_RISK_CATEGORY, buildCastQueries, castLabel, pickCastIssues, type CastEntry } from "./cast";
 import { CAST_ROSTER } from "./roster";
@@ -114,6 +114,7 @@ export async function collectNews(opts: { now?: number; allowTrial?: boolean; wi
   const jobs: Promise<NewsCandidate[]>[] = [fetchOverseas()];
   if (useNaver || opts.allowTrial) {
     for (const cfg of CATEGORIES) for (const q of cfg.queries) jobs.push(search(q, cfg.category));
+    for (const q of HEADLINE_QUERIES) jobs.push(search(q, HEADLINE_CATEGORY));
   }
   // 출연자 이슈(사용자 지시 2026-11-15) — 네이버 키가 있을 때만(시험 피드로 100건 넘게 부르지 않는다)
   const castJob: Promise<NewsCandidate[][]> =
