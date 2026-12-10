@@ -2,7 +2,7 @@
 // 근거: 수동 클리핑 11/24의 절반이 09~10시 기사였고, 이틀 집계에서 하루 몫 새 소식은 07:30까지 60~71%, 10:30까지 91~93%가 나왔다.
 // 해외 기사는 더하지 않는다(번역 LLM을 부르지 않으려고 — 해외 피드는 미국 저녁 시간이라 07:30 이후 새 기사도 적다).
 // 예외: ENA 하루 2건 상한이 찼을 때 시청률 기록·정규 편성 같은 ENA 소식이 새로 나오면 07:30에 실린 ENA 캐스팅·줄거리 기사와 바꾼다(2026-11-25).
-import { CAST_RISK_CATEGORY, CATEGORIES, ENA_DAILY_MAX, ENA_MAIN_PROGRAMS, ENA_RELATED, ENA_STRONG, HEADLINE_CATEGORY, OVERSEAS_CATEGORY } from "./config";
+import { CAST_RISK_CATEGORY, CATEGORIES, ENA_DAILY_MAX, ENA_MAIN_PROGRAMS, ENA_RELATED, ENA_STRONG, HEADLINE_CATEGORY, OVERSEAS_CATEGORY, headlineField, headlineFieldMax } from "./config";
 import { ONE_DAY_TOPICS, TOPIC_CAPS, sameStory, type PublishItem } from "./select";
 import { sameIncidentTitle } from "./cast";
 
@@ -97,6 +97,11 @@ export function mergeRefresh(
     }
     const inCat = [...base, ...added].filter((x) => x.category === f.category);
     if (TOPIC_CAPS.some((cap) => cap.re.test(f.title) && inCat.filter((x) => cap.re.test(x.title)).length >= cap.max)) continue;
+    // 일간 주요 뉴스는 이미 실린 분야(정치 2·나머지 1건)와 겹치면 더하지 않는다
+    if (f.category === HEADLINE_CATEGORY) {
+      const field = headlineField(f.title);
+      if (inCat.filter((x) => headlineField(x.title) === field).length >= headlineFieldMax(field)) continue;
+    }
     if (countsEna(f)) ena++;
     added.push(f);
     perCat.set(f.category, (perCat.get(f.category) ?? 0) + 1);

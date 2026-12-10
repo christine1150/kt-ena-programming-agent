@@ -24,6 +24,8 @@ import {
   HEADLINE_CATEGORY,
   HEADLINE_CONFIG,
   HEADLINE_QUOTA,
+  headlineField,
+  headlineFieldMax,
   PROGRAM_NEWS_CATEGORY,
   ROUNDUP,
   ROUNDUP_PENALTY,
@@ -179,7 +181,7 @@ function latinNames(title: string): Set<string> {
 }
 
 /** 한 분류 안에서 같은 주제를 싣는 최대 건수 */
-export const TOPIC_CAPS: { re: RegExp; max: number }[] = [{ re: /케이블 ?TV|(?<![A-Za-z])SO(?![A-Za-z])/, max: 2 }, { re: /K-OTT|토종 OTT/, max: 1 }, { re: /한한령/, max: 1 }, { re: /디즈니\+|디즈니플러스/, max: 2 },
+export const TOPIC_CAPS: { re: RegExp; max: number; category?: string }[] = [{ re: /케이블 ?TV|(?<![A-Za-z])SO(?![A-Za-z])/, max: 2 }, { re: /K-OTT|토종 OTT/, max: 1 }, { re: /한한령/, max: 1 }, { re: /디즈니\+|디즈니플러스/, max: 2 },
   // 같은 날 화제성 순위 기사는 작품만 달리 여러 건 나온다(데블스 플랜·장동민 '화제성 1위' 2건, 2026-11-20)
   { re: /화제성 ?1위/, max: 1 },
   // 같은 국회 토론회를 다른 제목으로 쓴 K-FAST 기사 2건(2026-11-20) — 'K-FAST'는 따옴표 안 하이픈에서 잘려 작품명 비교로 못 묶는다
@@ -187,7 +189,9 @@ export const TOPIC_CAPS: { re: RegExp; max: number }[] = [{ re: /케이블 ?TV|(
   // 케이블TV AI 지역뉴스 제작 기사 3건이 "지역채널 뉴스"·"지역뉴스"로 표기가 달라 따로 올랐다(2026-11-24)
   { re: /지역 ?(?:채널 ?)?뉴스|지역채널/, max: 1 },
   // CJ ENM·LG헬로 사용료 분쟁은 그날 새 전개 한 건만 — 07:30 목록에 갈등 격화·법정 공방 등 3건이 함께 올랐고 수동 클리핑 11/25는 가처분 심문 1건(+이름 없는 SO-PP 갈등 해설 1건)
-  { re: /(?:CJ|tvN|투니버스).*(?:LG ?헬로|헬로비전)|(?:LG ?헬로|헬로비전).*(?:CJ|tvN|투니버스)/, max: 1 }];
+  { re: /(?:CJ|tvN|투니버스).*(?:LG ?헬로|헬로비전)|(?:LG ?헬로|헬로비전).*(?:CJ|tvN|투니버스)/, max: 1 },
+  // 같은 날 미 연준 금리 인상은 국제·경제 기사로 갈라져 2건씩 나온다(일간 주요 뉴스, 2026-12-10)
+  { re: /연준|기준금리|금리차|FOMC/, max: 1 }];
 /**
  * 하루 지나면 같은 주제로 다시 싣지 않는 소식 — 매체마다 제목이 달라 같은 소식 판정으로 못 거르는 것들(한경협 K-OTT 제언, 케이블TV 가계 부담 조사).
  * 어제 게시 목록에 이 표현이 있었다면 오늘 후보 중 같은 표현은 뺀다(2026-11-19: 이틀 연속 올라온 사례)
@@ -418,11 +422,30 @@ export function pickByRules(pools: RankedPool[]): PublishItem[] {
   return pools.flatMap((p) => {
     // 같은 주제가 한 분류를 채우지 않게 — 케이블TV 위기 기사가 하루 7건 중 6건을 차지한 사례(수동 목록 11/18은 1건)
     const topicCount = new Map<RegExp, number>();
+    const fieldCount = new Map<string, number>();
     const picked: ScoredCandidate[] = [];
-    for (const r of p.ranked) {
+    // 일간 주요 뉴스는 분야마다 점수 1위를 먼저 싣고(골고루), 남는 자리를 점수순으로 채운다 — 분야 미분류('기타')는 그 뒤
+    let order = p.ranked;
+    if (p.category === HEADLINE_CATEGORY) {
+      const seen = new Set<string>();
+      const lead = p.ranked.filter((r) => {
+        const f = headlineField(r.title);
+        if (f === "기타" || seen.has(f)) return false;
+        seen.add(f);
+        return true;
+      });
+      order = [...lead, ...p.ranked.filter((r) => !lead.includes(r))];
+    }
+    for (const r of order) {
       if (picked.length >= p.quota) break;
       if (r.score <= 0 || (isEna(r.title) && !allowed.has(r.url))) continue;
       // 걸리는 주제 상한을 모두 본다("케이블TV, AI로 지역채널 뉴스"는 케이블TV·지역뉴스 둘 다에 걸린다 — 2026-11-24)
+      // 일간 주요 뉴스는 분야별 상한(정치 2·나머지 1)으로 골고루 — 정치 기사가 절반 넘게 찼다(사용자 지시 2026-12-10)
+      if (p.category === HEADLINE_CATEGORY) {
+        const f = headlineField(r.title);
+        if ((fieldCount.get(f) ?? 0) >= headlineFieldMax(f)) continue;
+        fieldCount.set(f, (fieldCount.get(f) ?? 0) + 1);
+      }
       const caps = TOPIC_CAPS.filter((t) => t.re.test(r.title));
       if (caps.some((cap) => (topicCount.get(cap.re) ?? 0) >= cap.max)) continue;
       for (const cap of caps) topicCount.set(cap.re, (topicCount.get(cap.re) ?? 0) + 1);
