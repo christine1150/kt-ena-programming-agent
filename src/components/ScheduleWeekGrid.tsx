@@ -42,6 +42,7 @@ type DataSource = "upload" | "db" | "db+upload" | "iptv";
 /** IPTV 셋톱 기준 보기가 있는 채널(UHD·CMC TV·하이라이트 TV) — 서버 scheduleGridIptv.ts 의 IPTV_BY_NAME 과 같은 목록 */
 const IPTV_CAPABLE = new Set(["UXN", "UMAX", "UHD Dream TV", "SBS NEX", "ASIA UHD", "CMCTV", "하이라이트TV"]);
 /** IPTV 기준에서 수도권 2049 가 기본인 당사 채널(A군) — 나머지는 가구가 기본이고 2049 는 체크할 때만 */
+const UHD_COMPETITORS = new Set(["UXN", "UMAX", "UHD Dream TV", "SBS NEX", "ASIA UHD"]);
 const IPTV_2049_DEFAULT = new Set(["ENA", "ENA_DRAMA", "ENA_PLAY"]);
 function iptvCapableChannel(code: string): boolean {
   if (!code.startsWith("COMPETITOR::")) return ["ENA", "ENA_DRAMA", "ENA_PLAY", "ENA_STORY", "OLIFE", "ONCE", "SKYUHD"].includes(code);
@@ -414,7 +415,9 @@ export function ScheduleWeekGrid({
   const viewSig = `${range}:${dayFilter ?? "all"}`;
   const fs = geo.fontScale;
   const today = kstToday();
-  const fourDecimals = channelCode === "SKYUHD" || source === "iptv";
+  // 소수 자릿수: 닐슨과 같이 넷째 자리에서 반올림해 셋째 자리까지(IPTV 도 동일). 값이 아주 작은 UHD 계열(skyUHD·UXN·UMAX·UHD Dream·SBS NEX·Asia UHD)만 넷째 자리까지 보여 준다.
+  const isUhdFamily = channelCode === "SKYUHD" || (isCompetitor && UHD_COMPETITORS.has(decodeURIComponent(channelCode.slice("COMPETITOR::".length))));
+  const fourDecimals = channelCode === "SKYUHD" || (source === "iptv" && isUhdFamily);
   const decimalsAll = fourDecimals ? 4 : 3;
   // 키보드 이동·근거 패널용 칸 목록(화면에 그려지는 칸만, 요일별 시작 시각순 — 아래 렌더와 같은 정렬)
   const sortedByDow = new Map<number, ScheduleGridRow[]>();
