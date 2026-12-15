@@ -35,6 +35,7 @@ export const HOLDBACK_RULES: HoldbackRule[] = [
     id: "matgyeo", label: "맡겨만 주십숏", titleKeys: ["맡겨만주십숏"],
     delays: { ENA_PLAY: 0, ENA_DRAMA: 28, ENA_STORY: 28, OLIFE: 28, ONCE: 28, SKYUHD: 28 }, note: "직후 재방은 ENA Play만, 그 밖의 채널은 각 회 ENA 방영 4주 후(사용자 전달 '모든 채널 7개' 중 ENA 자신의 재방은 계산하지 않음)",
   },
+  { id: "unknown", label: "언노운", titleKeys: ["언노운"], delays: all(0), note: "ENA 방영 직후부터 그 외 당사 채널 6개 방영 가능(사용자 전달 2026-12-15)" },
   { id: "drama", label: "오리지널 드라마(기본)", originalDramaDefault: true, delays: all(0), note: "지금부터 방영되는 오리지널 드라마는 ENA 방영 직후 방영 가능" },
 ];
 
