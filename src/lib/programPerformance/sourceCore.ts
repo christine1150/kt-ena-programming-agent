@@ -211,6 +211,12 @@ const minuteOfTime = (t: string | null): number | null => {
   return m ? Number(m[1]) * 60 + Number(m[2]) : null;
 };
 const SIMULCAST_TOLERANCE_MIN = 15;
+/**
+ * 동시방송 채널 판정 최소 비율(2026-12-16 사용자 지시: 지구마불 세계여행 시즌4의 채널S는 ENA DRAMA와 동시방송이 아니다).
+ * 같은 시각(15분 이내)에 겹친 방영이 우연히 한 번 있다고 채널 전체를 동시방송으로 보면 안 된다 — 그 채널의 재방이 아닌 방영 중 이 비율 이상이 자사 방영과 겹쳐야 한다.
+ * (채널S: 본방 5회 중 1회만 ENA DRAMA 재방과 8시대가 겹쳤다 = 20%. 진짜 동시방송은 거의 전부 겹친다.)
+ */
+const SIMULCAST_MIN_SHARE = Number(process.env.PP_SIM_SHARE ?? 0.5);
 
 /**
  * 경쟁채널 편성표는 작품명 앞에 방송사 편성 꼬리표를 붙여 적는 경우가 있다 — 'TVN특별기획 100일의 거짓말', 'TVN월화드라마(세이렌)', '채널A 토일드라마 …'.
@@ -337,6 +343,8 @@ export async function loadCompetitorRows(db: PerfDb, memberKeys: string[], ownNa
   // 동시방송 판정(사용자 지시 2026-10-27): 같은 날 자사 채널 방영과 시작 시각 차이가 15분 이내인 경쟁채널 방영
   const ownAirs = ownAirsP ? await ownAirsP : [];
   const simWith = new Map<string, Map<string, number>>();
+  const liveCount = new Map<string, number>(); // 채널별 재방이 아닌 방영 수
+  const simHitCount = new Map<string, number>(); // 그중 자사 방영과 겹친 수
   const seen = new Set<string>();
   const by = new Map<string, WorkAiring[]>();
   const kept: { name: string; target: string; w: WorkAiring }[] = [];
@@ -354,7 +362,9 @@ export async function loadCompetitorRows(db: PerfDb, memberKeys: string[], ownNa
     const firstRun = tagged ?? (hits.some((h) => h.firstRun === true) ? true : null);
     // 동시방송 채널 판정은 방송 구분 필터와 무관하게 한다(본방 외를 골라도 같은 채널이 자사 표 안에 머물도록, 사용자 지시 2026-11-12)
     const sim = firstRun !== false && hits.length > 0; // 동시방송은 생방송끼리 — 재방(<재>)은 우연히 시각이 겹쳐도 제외
+    if (firstRun !== false) liveCount.set(name, (liveCount.get(name) ?? 0) + 1);
     if (sim) {
+      simHitCount.set(name, (simHitCount.get(name) ?? 0) + 1);
       const cnt = simWith.get(name) ?? new Map<string, number>();
       for (const code of new Set(hits.map((h) => h.code))) cnt.set(code, (cnt.get(code) ?? 0) + 1);
       simWith.set(name, cnt);
@@ -362,9 +372,11 @@ export async function loadCompetitorRows(db: PerfDb, memberKeys: string[], ownNa
     if (!matchesAiringFilter(firstRun, airing)) continue;
     kept.push({ name, target: String(r.target_label), w: { programId: name, date: String(r.broadcast_date), startTime: (r.start_time as string | null) ?? null, endTime: null, rating: r.rating === null || r.rating === undefined ? null : Number(r.rating), share: r.share === null || r.share === undefined ? null : Number(r.share), firstRun, episode: null } });
   }
+  // 겹친 방영이 재방 아닌 방영의 일정 비율 이상일 때만 동시방송 채널로 본다(한두 번 우연히 겹친 채널은 경쟁 채널 — 2026-12-16)
+  const simChannels = new Set([...simHitCount].filter(([n, c]) => c / Math.max(liveCount.get(n) ?? 0, 1) >= SIMULCAST_MIN_SHARE).map(([n]) => n));
   // 동시방송 채널은 본방·재방을 합쳐 한 행으로(자사 표 안에서 채널 전체 성과) — 동시방송이 한 번도 없는 채널만 경쟁 채널 성과로 간다(사용자 지시 2026-11-12)
   for (const k of kept) {
-    const gk = `${k.name}|${k.target}|${simWith.has(k.name) ? "S" : "N"}`;
+    const gk = `${k.name}|${k.target}|${simChannels.has(k.name) ? "S" : "N"}`;
     by.set(gk, [...(by.get(gk) ?? []), k.w]);
   }
   if (by.size === 0) return [];
