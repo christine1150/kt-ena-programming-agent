@@ -395,6 +395,17 @@ ok("지금 건강 문제 기사는 위험 신호로 선정", !isLowValueCastTitl
   ok("연기 호평·존재감 기사는 시청률 기록 기사보다 뒤", rk[0]?.title.includes("시청률"));
 }
 
+// 수동 클리핑 12/16 대조
+{
+  const pl = rankAll([c("정책", "EBS 차기 사장 후보 16일 결정…신삼수·추덕담 결선투표"), c("정책", "방미통위, 방송 광고 규제 개선안 의결")], NOW);
+  ok("방송사 사장 후보 기사는 정책에서 방송가 소식으로 옮김(다른 정책 기사는 그대로)", pl.find((p) => p.category === "방송가 소식")!.ranked.some((r) => r.title.includes("EBS 차기 사장")) && !pl.find((p) => p.category === "정책")!.ranked.some((r) => r.title.includes("EBS")));
+  const ind = CATEGORIES.find((x) => x.category === "업계동향")!;
+  const rk = rankCategory(["네이버 '버드'도 떴다…글로벌 AI 비서 격전지 된 한국", "업계 일반 소식 콘텐츠 시장 전망"].map((t) => c(ind.category, t)), ind, NOW);
+  ok("글로벌 AI 비서·에이전트 경쟁 기사가 업계동향 필수어를 통과해 앞에 옴", rk[0]?.title.includes("버드"));
+  const kt = CATEGORIES.find((x) => x.category === "KT 및 계열사 소식")!;
+  ok("KT 기업 AI 운영비·사회공헌 후원 기사 가산", rankCategory(["KT, 기업 AI 운영비 낮춘다…'토큰팩토리' 활용 전략 공유"].map((t) => c(kt.category, t)), kt, NOW)[0].score > 5);
+}
+
 // 일간 주요 뉴스(2026-12-10)
 {
   const hl = rankAll([c(HEADLINE_CATEGORY, "[속보] 대법원, 전원합의체 선고…역대 최초 판단"), c(HEADLINE_CATEGORY, "배우 김모씨 열애 인정"), c(HEADLINE_CATEGORY, "정부, 한파 특보 속 긴급 대책 발표")], NOW).find((p) => p.category === HEADLINE_CATEGORY)!;
