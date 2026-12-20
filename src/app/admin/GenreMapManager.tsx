@@ -74,7 +74,7 @@ export default function GenreMapManager() {
 
   async function applyBulk() {
     if (!bulkGenre || bulkMatches.length === 0) return;
-    if (!window.confirm(`제목에 "${bulkText.trim()}"이(가) 들어간 미분류 ${bulkMatches.length}개를 모두 "${bulkGenre}"로 지정합니다. 같은 이름의 다른 채널에도 반영됩니다. 진행할까요?`)) return;
+    if (!window.confirm(`제목에 "${bulkText.trim()}"이(가) 들어간 미분류 ${bulkMatches.length}개를 모두 "${bulkGenre}"로 지정합니다. 같은 범위(자사끼리·타사끼리)의 같은 이름 채널에도 반영됩니다. 진행할까요?`)) return;
     setBulkBusy(true);
     setBulkMsg(null);
     try {
@@ -104,7 +104,7 @@ export default function GenreMapManager() {
         <div>
           <h3 className="text-base font-semibold text-zinc-900">
             장르 분류 보완(AI 스마트 편성용)
-            <HelpTip>제목 규칙·네이버·다음 검색으로 1차 분류한 장르를 확인·보완합니다. 한 채널에서 고치면 같은 이름의 다른 채널에도 반영됩니다(자사 오리지널은 자사 채널끼리만). 네이버 검색은 매주 월요일 아침 7시에 자동으로 다시 돕니다.</HelpTip>
+            <HelpTip>제목 규칙·네이버·다음 검색으로 1차 분류한 장르를 확인·보완합니다. 자사 채널에서 고치면 나머지 자사 채널에, 경쟁채널에서 고치면 다른 경쟁채널의 같은 콘텐츠에 한 번에 반영됩니다(자사와 타사는 서로 영향을 주지 않음). 네이버 검색은 매주 월요일 아침 7시에 자동으로 다시 돕니다.</HelpTip>
           </h3>
         </div>
         {rows && (

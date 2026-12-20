@@ -50,13 +50,12 @@ export async function loadGenreMap(): Promise<Map<string, Genre>> {
   }
   // 같은 프로그램 공통 장르(사용자 지시 2026-10-13) — 어느 채널이든 관리자가 고친 값(MANUAL)이 있으면, 같은 이름의 규칙·네이버
   // 분류 행(나중에 생긴 행 포함)도 그 값을 따른다. 자사 오리지널은 자사 채널 행에만 적용한다.
-  const ownOriginalNames = new Set(rows.filter(isOwnOriginalRow).map((r) => r.canonical_name));
-  const manualAny = new Map<string, Genre>();
-  const manualOwn = new Map<string, Genre>();
+  // 사용자 지시(2026-12-21): 자사는 자사 채널끼리, 타사는 타사끼리 같은 콘텐츠를 한 번에 맞춘다 — 범위(scope)를 넘어 퍼지지 않는다.
+  const manualByScope = new Map<string, Genre>();
   for (const r of rows) {
     if (r.source !== "MANUAL" || r.genre === UNCLASSIFIED) continue;
-    if (!manualAny.has(r.canonical_name)) manualAny.set(r.canonical_name, r.genre);
-    if (r.scope === "OWN" && !manualOwn.has(r.canonical_name)) manualOwn.set(r.canonical_name, r.genre);
+    const k = `${r.scope}|${r.canonical_name}`;
+    if (!manualByScope.has(k)) manualByScope.set(k, r.genre);
   }
   const WEAK_SOURCES = new Set(["RULE_KEYWORD", "RULE_CHANNEL", "NAVER_SEARCH"]);
   for (const row of rows) {
@@ -67,7 +66,7 @@ export async function loadGenreMap(): Promise<Map<string, Genre>> {
       genre = c;
       source = "OWN_COMMON";
     } else if (WEAK_SOURCES.has(source)) {
-      const shared = ownOriginalNames.has(row.canonical_name) ? (row.scope === "OWN" ? manualOwn.get(row.canonical_name) : undefined) : manualAny.get(row.canonical_name);
+      const shared = manualByScope.get(`${row.scope}|${row.canonical_name}`);
       if (shared) {
         genre = shared;
         source = "MANUAL";
@@ -127,11 +126,9 @@ export async function propagateGenreAcrossChannels(args: { canonicalName: string
   const { canonicalName, genre, origin } = args;
   if (!canonicalName || genre === UNCLASSIFIED) return 0;
   const rows = await loadAllRows({ names: [canonicalName] });
-  // 오리지널 여부는 저장 직전 값이 아니라 지금 행들로 판단한다 — 이번 저장으로 방금 바뀐 원본 행은 새 장르를 갖고 있다.
-  const ownOriginal = rows.some(isOwnOriginalRow) || (origin.scope === "OWN" && ORIGINAL_GENRES.includes(genre));
   const targets = rows.filter((r) => {
     if (r.scope === origin.scope && r.owner_key === origin.ownerKey) return false; // 저장한 행 자신
-    if (ownOriginal && r.scope !== "OWN") return false; // 오리지널은 자사 채널 안에서만
+    if (r.scope !== origin.scope) return false; // 자사 수정은 자사 채널만, 타사 수정은 타사 채널만(사용자 지시 2026-12-21)
     if (String(r.updated_by ?? "").startsWith("seed:user-map")) return false; // 사용자 제공 장르표
     return !(r.genre === genre && (r.source === "MANUAL" || r.source === "FEATURED_CATEGORY")); // 이미 같은 값이면 건너뜀
   });

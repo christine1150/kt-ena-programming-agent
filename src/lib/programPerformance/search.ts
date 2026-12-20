@@ -121,6 +121,13 @@ async function loadGroupSummaries(db: PerfDb, groups: string[]): Promise<Map<str
   return out;
 }
 
+/** 별명 → 정식 제목(사용자 지시 2026-12-21: 카우몰 = 카드한장에우정이흔들리는줄은몰랐습니다만). 검색어가 별명과 같으면 정식 제목으로 찾는다. */
+const SEARCH_NICKNAMES: Record<string, string> = {
+  [normalizeProgramKey("카우몰")]: "카드한장에우정이흔들리는줄은몰랐습니다만",
+};
+/** 첫 화면 목록에서 뺄 작품(사용자 지시 2026-12-21: 결이 다른 전쟁사) — 검색하면 여전히 나온다. */
+const HIDDEN_FROM_RECENT = new Set(["결이다른전쟁사"]);
+
 export type SearchClassFilter = "all" | "drama" | "variety" | "culture";
 
 function passes(cls: WorkClass, f: SearchClassFilter): boolean {
@@ -130,9 +137,9 @@ function passes(cls: WorkClass, f: SearchClassFilter): boolean {
 /** 검색어(부분명·별칭·오타) → 자사 방영 이력이 있는 작품 후보. 검색어가 비면 오리지널 목록(최근 방영 순) — 'all'이면 드라마·예능 둘 다(첫 화면 선택 목록). */
 export async function searchWorks(db: PerfDb & { rpc: (fn: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { message: string } | null }> }, q: string, f: SearchClassFilter, today: string): Promise<SearchItem[]> {
   const classMap = await loadWorkClassMap(db);
-  const query = q.trim();
+  const query = SEARCH_NICKNAMES[normalizeProgramKey(q.trim())] ?? q.trim();
   if (!query) {
-    const originals = [...classMap.entries()].filter(([, v]) => passes(v.cls, f) && (v.cls === "ORIGINAL_DRAMA" || v.cls === "ORIGINAL_VARIETY" || v.cls === "ORIGINAL_CULTURE"));
+    const originals = [...classMap.entries()].filter(([g, v]) => !(f === "all" && HIDDEN_FROM_RECENT.has(g)) && passes(v.cls, f) && (v.cls === "ORIGINAL_DRAMA" || v.cls === "ORIGINAL_VARIETY" || v.cls === "ORIGINAL_CULTURE"));
     // 첫 화면('전체')은 ENA에서 최근 2주(최신 자료일 포함 14일) 안에 실제 방영한 오리지널만, 마지막 방영일 순(사용자 지정 2026-10-22).
     // program_identity.last_date는 갱신이 멈출 수 있어(승인 A3 대기) 닐슨 방영 행에서 직접 확인한다.
     const recent = f === "all" ? await recentEnaLastDates(db, originals.map(([g]) => g)) : null;
