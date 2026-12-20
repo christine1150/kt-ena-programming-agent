@@ -10,6 +10,7 @@ import { resolveProgramLevelTargetLabel, resolveRankSheetTargetLabel } from "@/l
 import { computeSlotComparison } from "@/lib/contentFit/engine";
 import type { ContentFitAiring } from "@/lib/contentFit/types";
 import { normalizeProgramKey } from "@/lib/purchaseSim/normalize";
+import { resolveSeasonSplit } from "./seasonSplits";
 import { hasSeasonSibling, trailingSeasonOf, workDisplayName } from "@/lib/purchaseSim/displayName";
 import { matchPlanRow, normalizePlanRows, type PlanRow, type PlanRowRaw } from "@/lib/idealSchedule/planEpisodes";
 import { addDays } from "@/lib/idealSchedule/time";
@@ -462,8 +463,11 @@ function mergeLearned(list: LearnedSlot[]): BroadcastPatternSlot[] {
 }
 
 export async function loadProgramPerformanceWith(db: PerfDb, query: PerformanceQuery, opts: LoadOptions = {}): Promise<PerformanceResult | null> {
-  const work = await resolveWork(db, query.groupKey);
+  // 방송일로 나뉜 작품(니돈내산 파일럿/정규)은 실제 묶음으로 읽고 기간만 가른다
+  const split = resolveSeasonSplit(query.groupKey);
+  const work = await resolveWork(db, split?.realGroup ?? query.groupKey);
   if (!work) return null;
+  if (split) work.displayName = split.part.displayName;
   const memberSet = new Set(work.memberKeys);
 
   const { data: chData, error: chErr } = await db.from("channels").select("id, code, name, primary_target");
@@ -526,11 +530,15 @@ export async function loadProgramPerformanceWith(db: PerfDb, query: PerformanceQ
     if (da && (!workFirst || da < workFirst)) workFirst = da;
     if (dbb && (!workFirstFirstRun || dbb < workFirstFirstRun)) workFirstFirstRun = dbb;
   }
-  const to = latest ? (query.to && query.to < latest ? query.to : latest) : query.to ?? "";
+  if (split?.part.from && workFirst && workFirst < split.part.from) workFirst = split.part.from;
+  if (split?.part.from && workFirstFirstRun && workFirstFirstRun < split.part.from) workFirstFirstRun = split.part.from;
+  const toRaw = latest ? (query.to && query.to < latest ? query.to : latest) : query.to ?? "";
+  const to = split?.part.to && toRaw > split.part.to ? split.part.to : toRaw;
   const presetDays = query.preset === "4w" ? 27 : query.preset === "12w" ? 83 : null;
   // 올해(ytd) = 최신 자료일이 속한 해의 1월 1일부터 최신 자료일까지(사용자 지시 2026-11-14)
   const ytdFrom = query.preset === "ytd" && to ? `${to.slice(0, 4)}-01-01` : null;
-  const from = query.from ?? ytdFrom ?? (presetDays !== null && to ? new Date(Date.parse(`${to}T00:00:00Z`) - presetDays * 86_400_000).toISOString().slice(0, 10) : null) ?? workFirst ?? to;
+  const fromRaw = query.from ?? ytdFrom ?? (presetDays !== null && to ? new Date(Date.parse(`${to}T00:00:00Z`) - presetDays * 86_400_000).toISOString().slice(0, 10) : null) ?? workFirst ?? to;
+  const from = split?.part.from && fromRaw < split.part.from ? split.part.from : fromRaw;
   const notes: string[] = [];
   if (query.to && latest && query.to > latest) notes.push(`조회 종료일이 최신 자료일(${latest})보다 늦어 ${latest}까지만 봅니다(미래·미수신일은 0으로 넣지 않음).`);
   if (work.candidateKeys.length) notes.push(`이름이 비슷한 '연결 확인 필요' 후보 ${work.candidateKeys.length}건은 합치지 않았습니다(관리자 승인 전).`);

@@ -1303,8 +1303,6 @@ function PeriodControl({ preset, from, to, period, dim, onPreset, onCustom }: { 
 
 /** 조건별 결과를 화면에 잠시 보관 — 뒤로 가기·조건 되돌리기가 다시 계산 없이 바로 보인다 */
 const RESULT_KEEP = 12;
-/** 기본으로 보이는 작품 — 카우몰(카드한장에우정이흔들리는줄은몰랐습니다만) */
-const DEFAULT_GROUP = "카드한장에우정이흔들리는줄은몰랐습니다만";
 
 export default function ProgramPerformanceView() {
   const sp = useSearchParams();
@@ -1328,11 +1326,6 @@ export default function ProgramPerformanceView() {
     },
     [nav]
   );
-
-  // 작품을 고르지 않고 들어오면 기본 작품(카우몰)을 연다(사용자 지시 2026-12-21) — 이름·작품 없이 연 경우만, 기록은 쌓지 않는다
-  useEffect(() => {
-    if (!view.group && !view.q) nav({ group: DEFAULT_GROUP }, "replace");
-  }, [view.group, view.q, nav]);
 
   // 최근 4주·12주는 서버가 최신 자료일 기준으로 정한다(첫 조회부터 같은 기간, 화면이 날짜를 계산하지 않음)
   const requestUrl = useMemo(() => {

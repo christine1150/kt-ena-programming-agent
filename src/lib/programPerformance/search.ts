@@ -1,5 +1,6 @@
 // 프로그램 성과 — 작품 검색과 오리지널 빠른 진입. 후보 조회·점수화는 구매 시뮬레이터의 식별 계층(search_program_identity + rankIdentityRows)을
 // 그대로 쓰고(LLM 확장 없음), 분류는 featured_content(승인 메타데이터)에서만 붙인다.
+import { expandSeasonSplits } from "./seasonSplits";
 import { normalizeProgramKey, normalizeProgramQuery } from "@/lib/purchaseSim/normalize";
 import { rankIdentityRows, type IdentityRow } from "@/lib/purchaseSim/identity";
 import { classifyWork } from "./metrics";
@@ -127,6 +128,8 @@ const SEARCH_NICKNAMES: Record<string, string> = {
 };
 /** 첫 화면 목록에서 뺄 작품(사용자 지시 2026-12-21: 결이 다른 전쟁사) — 검색하면 여전히 나온다. */
 const HIDDEN_FROM_RECENT = new Set(["결이다른전쟁사"]);
+/** 첫 화면 목록 맨 위에 항상 올릴 작품 — 주요 콘텐츠에 등록되지 않아 목록에서 빠지는 작품(사용자 지시 2026-12-21: 카우몰). */
+const PINNED_IN_RECENT = ["카드한장에우정이흔들리는줄은몰랐습니다만"];
 
 export type SearchClassFilter = "all" | "drama" | "variety" | "culture";
 
@@ -137,6 +140,10 @@ function passes(cls: WorkClass, f: SearchClassFilter): boolean {
 /** 검색어(부분명·별칭·오타) → 자사 방영 이력이 있는 작품 후보. 검색어가 비면 오리지널 목록(최근 방영 순) — 'all'이면 드라마·예능 둘 다(첫 화면 선택 목록). */
 export async function searchWorks(db: PerfDb & { rpc: (fn: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { message: string } | null }> }, q: string, f: SearchClassFilter, today: string): Promise<SearchItem[]> {
   const classMap = await loadWorkClassMap(db);
+  return expandSeasonSplits(await searchWorksRaw(db, q, f, today, classMap));
+}
+
+async function searchWorksRaw(db: PerfDb & { rpc: (fn: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { message: string } | null }> }, q: string, f: SearchClassFilter, today: string, classMap: Awaited<ReturnType<typeof loadWorkClassMap>>): Promise<SearchItem[]> {
   const query = SEARCH_NICKNAMES[normalizeProgramKey(q.trim())] ?? q.trim();
   if (!query) {
     const originals = [...classMap.entries()].filter(([g, v]) => !(f === "all" && HIDDEN_FROM_RECENT.has(g)) && passes(v.cls, f) && (v.cls === "ORIGINAL_DRAMA" || v.cls === "ORIGINAL_VARIETY" || v.cls === "ORIGINAL_CULTURE"));
@@ -144,13 +151,23 @@ export async function searchWorks(db: PerfDb & { rpc: (fn: string, args: Record<
     // program_identity.last_date는 갱신이 멈출 수 있어(승인 A3 대기) 닐슨 방영 행에서 직접 확인한다.
     const recent = f === "all" ? await recentEnaLastDates(db, originals.map(([g]) => g)) : null;
     const names = await loadGroupSummaries(db, originals.map(([g]) => g));
-    return originals
+    const list = originals
       .map(([g, v]) => {
         const last = recent ? (recent.get(g) ?? null) : v.lastDate;
         return { groupKey: g, displayName: names.get(g)?.displayName ?? v.displayName, ownChannels: v.ownChannels, airingsTotal: v.airingsTotal, lastDate: last, classification: v.cls };
       })
       .filter((x) => !recent || x.lastDate !== null)
       .sort((a, b) => (b.lastDate ?? "").localeCompare(a.lastDate ?? "") || a.displayName.localeCompare(b.displayName));
+    if (f !== "all") return list;
+    const pinned = PINNED_IN_RECENT.filter((g) => !list.some((x) => x.groupKey === g));
+    if (!pinned.length) return list;
+    const sums = await loadGroupSummaries(db, pinned);
+    const lasts = await recentEnaLastDates(db, pinned);
+    const extra = pinned.flatMap((g) => {
+      const sm = sums.get(g);
+      return sm ? [{ groupKey: g, displayName: sm.displayName, ownChannels: sm.ownChannels, airingsTotal: sm.airingsTotal, lastDate: lasts.get(g) ?? sm.lastDate, classification: "UNCONFIRMED" as WorkClass }] : [];
+    });
+    return [...extra, ...list];
   }
   const nq = normalizeProgramQuery(query);
   if (!nq.key) return [];
