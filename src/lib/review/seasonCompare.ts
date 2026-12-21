@@ -86,6 +86,8 @@ export interface SeasonCompareResult {
   lines: string[];
   /** 지난 시즌보다 높거나 최고 기록이면 true — 반드시 코멘트해야 하는 경우 */
   notable: boolean;
+  /** 상자 제목(없으면 '지난 시즌 대비') */
+  title?: string;
 }
 
 const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);

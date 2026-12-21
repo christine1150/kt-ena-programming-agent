@@ -751,7 +751,7 @@ export async function GET(request: Request) {
       /** 편성 전략 점검(사용자 지시 2026-11-19) — 계획이 있는 작품만 */
       strategyReview?: StrategyReviewOutput | null;
       /** 지난 시즌 대비 코멘트(사용자 지시 2026-11-25, 기준표에 등록된 작품만) */
-      seasonCompare?: { lines: string[]; notable: boolean } | null;
+      seasonCompare?: { lines: string[]; notable: boolean; title?: string } | null;
     })[];
     weekly: OriginalWeeklyRow[];
   };
@@ -1459,7 +1459,7 @@ export async function GET(request: Request) {
       )
     );
     // 사용자 지시(2026-11-25): 크래시2 등 지난 시즌이 있는 작품은 지난 시즌 성과와 견준 코멘트를 붙인다(seasonCompare.ts, 계산만·LLM 없음)
-    const seasonCompareByRow = new Map<string, { lines: string[]; notable: boolean } | null>();
+    const seasonCompareByRow = new Map<string, { lines: string[]; notable: boolean; title?: string } | null>();
     await Promise.all(
       dailyWithManualReport.map(async (row) => {
         const chId = channels.find((c) => c.code === row.broadcast_channel_code)?.id;

@@ -23,6 +23,7 @@ import { loadOriginalCompare } from "./originalCompare";
 import {
   channelDailyMean,
   classifyWork,
+  WORK_CLASS_OVERRIDES,
   directionOfRatio,
   dedupeAirings,
   mergeSplitAirings,
@@ -496,7 +497,7 @@ export async function loadProgramPerformanceWith(db: PerfDb, query: PerformanceQ
       if (cid) originChannelIds.add(cid);
     }
   }
-  const classification = classifyWork(categories);
+  const classification = WORK_CLASS_OVERRIDES[split?.realGroup ?? query.groupKey] ? { cls: WORK_CLASS_OVERRIDES[split?.realGroup ?? query.groupKey], categories: ["독점 예능"], source: "사용자 지정", note: "" } : classifyWork(categories);
   const seriesEnd = endDates.length > 0 && endDates.every((d) => !!d) ? (endDates as string[]).sort().at(-1)! : null;
 
   // 본방 편성 패턴 — 관리자 등록(주요 콘텐츠 관리)·네이버 방송 정보. 닐슨·업로드 편성표로도 본방 여부를 못 정한 방영만 이 패턴으로 보완한다.

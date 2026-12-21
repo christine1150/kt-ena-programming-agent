@@ -14,6 +14,7 @@ export const WORK_DISPLAY_OVERRIDES: Readonly<Record<string, string>> = {
   //  · 방영 순서: 시즌2 첫 방송 전에만 나온 이름 — 크래시(2 = 2026-11-16~), 재벌X형사(2024, 2 = 2026-08~), 효자촌(2024-08, 2 = 2025-11)
   //  · 같은 자료에서 다음 시즌만 번호를 붙이는 표기 — skyUHD(데드 드리프트·라자루스 프로젝트·프리티 하드 케이스·돌싱글즈·실버로맨스 홀로탈출),
   //    IPTV(스트리트 푸드 파이터·곽준빈의 세계 기사식당), 닐슨(부부클리닉 사랑과 전쟁·푸바오와 할부지)
+  [normalizeProgramKey("카드한장에우정이흔들리는줄은몰랐습니다만")]: "카우몰", // 사용자 지시 2026-12-21
   [normalizeProgramKey("강철부대")]: "강철부대 시즌1",
   [normalizeProgramKey("크래시")]: "크래시 시즌1",
   [normalizeProgramKey("재벌X형사")]: "재벌X형사 시즌1",

@@ -1,12 +1,16 @@
 // 시즌 비교에 쓸 이번 시즌 회차별 시청률을 DB에서 읽는다(읽기 전용, 2026-11-25). 실패하면 null — 리뷰의 다른 부분에는 영향 없음.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { normalizeProgramCanonicalName } from "@/lib/programNameMatch";
+import { loadPilotCompare } from "./pilotCompare";
 import { buildSeasonCompare, findSeasonReference, type SeasonCompareResult } from "./seasonCompare";
 
 const T2049 = "수도권 2049";
 const THH = "전국 유료가구";
 
 export async function loadSeasonCompare(supabase: SupabaseClient, channelCode: string, channelId: string, programName: string, asOfDate: string): Promise<SeasonCompareResult | null> {
+  // 파일럿→정규 시즌 비교(니돈내산, 사용자 지시 2026-12-21)
+  const pilot = await loadPilotCompare(supabase, channelCode, programName, asOfDate);
+  if (pilot) return pilot;
   const ref = findSeasonReference(channelCode, programName);
   if (!ref) return null;
   try {

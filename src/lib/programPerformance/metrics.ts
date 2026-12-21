@@ -164,6 +164,7 @@ export function sampleStateOf(days: number): "OK" | "SMALL" | "NONE" {
 
 const ORIGINAL_DRAMA = "오리지널드라마";
 const ORIGINAL_VARIETY = "오리지널예능";
+const EXCLUSIVE_VARIETY = "독점예능"; // 풍향고·카우몰 — 오리지널과 구분해 색 점으로 표시(사용자 지시 2026-12-21)
 const ORIGINAL_CULTURE = "오리지널교양"; // 오리지널 예능에서 분리(사용자 지시 2026-10-23)
 
 /**
@@ -180,6 +181,7 @@ export function classifyWork(categories: string[]): WorkClassification {
   if (c === ORIGINAL_DRAMA) return { cls: "ORIGINAL_DRAMA", categories: set, source, note: "" };
   if (c === ORIGINAL_VARIETY) return { cls: "ORIGINAL_VARIETY", categories: set, source, note: "" };
   if (c === ORIGINAL_CULTURE) return { cls: "ORIGINAL_CULTURE", categories: set, source, note: "" };
+  if (c === EXCLUSIVE_VARIETY) return { cls: "EXCLUSIVE_VARIETY", categories: set, source, note: "" };
   return { cls: "OTHER_FEATURED", categories: set, source, note: `주요 콘텐츠 분류: ${c}(자사 오리지널 드라마·예능 분류가 아님)` };
 }
 
@@ -187,9 +189,15 @@ export const WORK_CLASS_LABEL: Record<WorkClass, string> = {
   ORIGINAL_DRAMA: "오리지널 드라마",
   ORIGINAL_VARIETY: "오리지널 예능",
   ORIGINAL_CULTURE: "오리지널 교양",
+  EXCLUSIVE_VARIETY: "독점 예능",
   OTHER_FEATURED: "주요 콘텐츠(오리지널 외)",
   UNCONFIRMED: "분류 미확인",
   CONFLICT: "분류 확인 필요",
+};
+
+/** 주요 콘텐츠에 등록되지 않았지만 사용자가 분류를 정해 준 작품(묶음 키 → 분류, 2026-12-21: 카우몰 = 독점 예능) */
+export const WORK_CLASS_OVERRIDES: Readonly<Record<string, WorkClass>> = {
+  "카드한장에우정이흔들리는줄은몰랐습니다만": "EXCLUSIVE_VARIETY",
 };
 
 function monthEnd(ym: string): string {

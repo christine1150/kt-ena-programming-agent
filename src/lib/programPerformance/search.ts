@@ -3,7 +3,7 @@
 import { expandSeasonSplits } from "./seasonSplits";
 import { normalizeProgramKey, normalizeProgramQuery } from "@/lib/purchaseSim/normalize";
 import { rankIdentityRows, type IdentityRow } from "@/lib/purchaseSim/identity";
-import { classifyWork } from "./metrics";
+import { classifyWork, WORK_CLASS_OVERRIDES } from "./metrics";
 import { WORK_DISPLAY_OVERRIDES, workDisplayName } from "@/lib/purchaseSim/displayName";
 import { seasonNumberedGroups, type PerfDb } from "./sourceCore";
 import type { SearchItem, WorkClass } from "./types";
@@ -125,10 +125,12 @@ async function loadGroupSummaries(db: PerfDb, groups: string[]): Promise<Map<str
 /** 별명 → 정식 제목(사용자 지시 2026-12-21: 카우몰 = 카드한장에우정이흔들리는줄은몰랐습니다만). 검색어가 별명과 같으면 정식 제목으로 찾는다. */
 const SEARCH_NICKNAMES: Record<string, string> = {
   [normalizeProgramKey("카우몰")]: "카드한장에우정이흔들리는줄은몰랐습니다만",
+  [normalizeProgramKey("카드한장에우정이흔들리는줄몰랐습니다만")]: "카드한장에우정이흔들리는줄은몰랐습니다만", // '은' 빠진 표기
 };
 /** 첫 화면 목록에서 뺄 작품(사용자 지시 2026-12-21: 결이 다른 전쟁사) — 검색하면 여전히 나온다. */
 const HIDDEN_FROM_RECENT = new Set(["결이다른전쟁사"]);
 /** 첫 화면 목록 맨 위에 항상 올릴 작품 — 주요 콘텐츠에 등록되지 않아 목록에서 빠지는 작품(사용자 지시 2026-12-21: 카우몰). */
+const HIDDEN_PARTS_FROM_RECENT = new Set(["니돈내산파일럿"]);
 const PINNED_IN_RECENT = ["카드한장에우정이흔들리는줄은몰랐습니다만"];
 
 export type SearchClassFilter = "all" | "drama" | "variety" | "culture";
@@ -140,7 +142,9 @@ function passes(cls: WorkClass, f: SearchClassFilter): boolean {
 /** 검색어(부분명·별칭·오타) → 자사 방영 이력이 있는 작품 후보. 검색어가 비면 오리지널 목록(최근 방영 순) — 'all'이면 드라마·예능 둘 다(첫 화면 선택 목록). */
 export async function searchWorks(db: PerfDb & { rpc: (fn: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { message: string } | null }> }, q: string, f: SearchClassFilter, today: string): Promise<SearchItem[]> {
   const classMap = await loadWorkClassMap(db);
-  return expandSeasonSplits(await searchWorksRaw(db, q, f, today, classMap));
+  const out = expandSeasonSplits(await searchWorksRaw(db, q, f, today, classMap));
+  // 첫 화면 목록에서는 니돈내산 파일럿을 뺀다(사용자 지시 2026-12-21 — 정규시즌만 보이게). 검색하면 나온다.
+  return !q.trim() && f === "all" ? out.filter((x) => !HIDDEN_PARTS_FROM_RECENT.has(x.groupKey)) : out;
 }
 
 async function searchWorksRaw(db: PerfDb & { rpc: (fn: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { message: string } | null }> }, q: string, f: SearchClassFilter, today: string, classMap: Awaited<ReturnType<typeof loadWorkClassMap>>): Promise<SearchItem[]> {
@@ -165,7 +169,7 @@ async function searchWorksRaw(db: PerfDb & { rpc: (fn: string, args: Record<stri
     const lasts = await recentEnaLastDates(db, pinned);
     const extra = pinned.flatMap((g) => {
       const sm = sums.get(g);
-      return sm ? [{ groupKey: g, displayName: sm.displayName, ownChannels: sm.ownChannels, airingsTotal: sm.airingsTotal, lastDate: lasts.get(g) ?? sm.lastDate, classification: "UNCONFIRMED" as WorkClass }] : [];
+      return sm ? [{ groupKey: g, displayName: sm.displayName, ownChannels: sm.ownChannels, airingsTotal: sm.airingsTotal, lastDate: lasts.get(g) ?? sm.lastDate, classification: (WORK_CLASS_OVERRIDES[g] ?? "UNCONFIRMED") as WorkClass }] : [];
     });
     return [...extra, ...list];
   }
@@ -191,7 +195,7 @@ async function searchWorksRaw(db: PerfDb & { rpc: (fn: string, args: Record<stri
         compChannels: s?.compChannels ?? c!.compChannels,
         airingsTotal: s?.airingsTotal ?? c!.airingsTotal,
         lastDate: s?.lastDate ?? c!.lastDate,
-        classification: classMap.get(g)?.cls ?? ("UNCONFIRMED" as WorkClass),
+        classification: WORK_CLASS_OVERRIDES[g] ?? classMap.get(g)?.cls ?? ("UNCONFIRMED" as WorkClass),
       };
     })
     .filter((c): c is NonNullable<typeof c> => c !== null)
