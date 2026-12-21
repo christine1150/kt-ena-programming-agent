@@ -17,6 +17,7 @@ import EventEditor from "./EventEditor";
 import CalendarView, { CalLegend } from "./CalendarView";
 import FilterPanel, { type FilterValue } from "./FilterPanel";
 import AiringTableView from "./AiringTableView";
+import HoldbackPicker from "./HoldbackPicker";
 import { buildAiringTable } from "@/lib/lineup/airingTable";
 import { buildCalendar, CAL_MAX_DAYS, CAL_OWN_SHOW, calendarFetchRange, clampRange, monthRangeOf, type CalLayer, type CalOwnShow } from "@/lib/lineup/calendar";
 import { addDays, isoDow } from "@/lib/lineup/dates";
@@ -33,6 +34,8 @@ export type InitialState = LineupQuery & { sel: string | null };
 const GENRES: Genre[] = ["drama", "variety", "business", "other"];
 const STALE_DAYS = 30;
 export const DENSITY_COOKIE = "lineup_density";
+/** 캘린더 '방영 가능' 채널 — 사용자가 고른 값만 기억(공유 링크로 들어온 값은 덮어쓰지 않는다). 끄면 'none' */
+export const CAN_COOKIE = "lineup_can";
 /** 자료 기준 종류 — 원자료 종류를 편성 업무 묶음으로(경쟁 예능 등 신작은 '신작 목록' 양식으로 들어온다) */
 const SOURCE_CATS = [
   { key: "own", label: "KT ENA", kinds: ["own_xlsx"] },
@@ -155,6 +158,16 @@ export default function LineupView({ initial, defaultFrom, defaultMonth }: { ini
   const focusIds = useMemo(() => (st.view === "compare" && selected ? new Set([selected.id, ...selected.rivals]) : null), [st.view, selected]);
   const ownOutlets = data?.outlets.filter((o) => o.side === "own") ?? [];
   const rivalOutlets = data?.outlets.filter((o) => o.side === "rival" && !o.ott) ?? [];
+  // 방영 가능 채널 단추 — ENA는 본방 채널이라 뺀다
+  const canOutlets = ownOutlets.filter((o) => o.code !== "ENA");
+  // 고른 채널의 이 화면 기간 방영 가능 건수와 오늘 이후 가장 가까운 한 건(이미 계산된 달력 표식을 세고 고르기만 한다)
+  const availSummary = useMemo(() => {
+    if (!calModel || !st.can || !data) return { count: null as number | null, next: null as string | null };
+    const marks = calModel.weeks.flatMap((w) => w.days.filter((d) => d.inRange).flatMap((d) => d.marks.filter((m) => m.kind === "avail")));
+    const upcoming = marks.filter((m) => m.date >= data.today).sort((a, b) => (a.date === b.date ? (a.minute ?? 9999) - (b.minute ?? 9999) : a.date < b.date ? -1 : 1))[0];
+    const next = upcoming ? `${dateDot(upcoming.date)}(${"일월화수목금토"[new Date(`${upcoming.date}T00:00:00Z`).getUTCDay()]}) ${upcoming.note ?? ""} ${upcoming.title}`.replace(/\s+/g, " ").trim() : null;
+    return { count: marks.length, next };
+  }, [calModel, st.can, data]);
   const ottOutlets = data?.outlets.filter((o) => o.ott) ?? [];
   const labelWidth = LAYOUT.label[st.view === "compare" ? "compare" : "own"][st.density];
   const latest = useMemo(() => {
@@ -188,8 +201,7 @@ export default function LineupView({ initial, defaultFrom, defaultMonth }: { ini
     !isCal && st.dows.length > 0,
     st.st.length > 0,
     usesScope && scope === "custom",
-    isCal && !!st.can,
-  ].filter(Boolean).length;
+  ].filter(Boolean).length; // 방영 가능 채널은 캘린더 위 로고 단추가 상태를 보여 주므로 세지 않는다(같은 상태 두 곳 표시 방지)
   const lenLabel = st.len === 12 ? "1년" : `${st.len}개월`;
   const rowRef = useRef<HTMLDivElement>(null);
   const [compact, setCompact] = useState(false);
@@ -558,12 +570,6 @@ export default function LineupView({ initial, defaultFrom, defaultMonth }: { ini
               )}
             </Menu>
           )}
-          {isCal && st.can && (
-            <button type="button" onClick={() => set({ can: null })} title="방영 가능 일시 끄기" className="inline-flex h-7 shrink-0 items-center gap-1 rounded-[6px] border border-[var(--lu-line)] bg-white px-2 text-[12.5px] font-medium text-[var(--lu-text)] hover:border-[var(--lu-control)]">
-              방영 가능 · {ownOutlets.find((o) => o.code === st.can)?.name ?? st.can}
-              <Icon name="x" size={11} />
-            </button>
-          )}
           {st.st.length > 0 && (
             <button type="button" onClick={() => set({ st: [] })} title="주소에 담긴 편성 상태 조건 — 누르면 해제" className="inline-flex h-7 shrink-0 items-center gap-1 rounded-[6px] border border-dashed border-[var(--lu-control)] px-2 text-[12.5px] text-[var(--lu-text)]">
               상태 {st.st.map((x) => STATUS_LABEL[x]).join("·")}만
@@ -591,6 +597,16 @@ export default function LineupView({ initial, defaultFrom, defaultMonth }: { ini
           {!data && loading && <p className="py-16 text-center text-[13px] text-[var(--lu-text-2)]">라인업을 불러오는 중…</p>}
           {data && calModel && (
             <div className={loading || error ? "opacity-60 transition-opacity" : undefined}>
+              <HoldbackPicker
+                outlets={canOutlets}
+                value={st.can}
+                onChange={(c) => {
+                  document.cookie = `${CAN_COOKIE}=${c ?? "none"}; path=/lineup; max-age=31536000; samesite=lax`;
+                  set({ can: c });
+                }}
+                count={availSummary.count}
+                next={availSummary.next}
+              />
               <CalendarView
                 data={data}
                 model={calModel}

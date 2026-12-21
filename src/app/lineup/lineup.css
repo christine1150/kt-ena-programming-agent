@@ -58,6 +58,15 @@
   scrollbar-width: thin;
   scrollbar-color: #c4c8cf transparent;
 }
+/* 방영 가능 채널 단추(HoldbackPicker) — 꺼진 로고는 채도만 낮춰 채널색 단서는 남기고, 마우스 올림·켜짐은 원색 */
+.lu button:not(.hb-on) .hb-logo {
+  filter: saturate(0.55);
+  opacity: 0.8;
+}
+.lu button:hover .hb-logo {
+  filter: none;
+  opacity: 1;
+}
 /* 키보드 초점 — 모든 조작부 공통 */
 .lu :where(button, a, input, select, textarea, [tabindex]):focus-visible {
   outline: 2px solid var(--lu-accent);
