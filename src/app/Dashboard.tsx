@@ -4827,9 +4827,24 @@ function OriginalContentReportCard({
                   {h.seasonCompare && h.seasonCompare.lines.length > 0 && (
                     <div className={`mt-3 rounded-lg border px-3 py-2 text-[13px] leading-snug ${h.seasonCompare.notable ? "border-emerald-200 bg-emerald-50/60 text-zinc-900" : "border-zinc-200 bg-zinc-50/60 text-zinc-700"}`}>
                       <p className="text-[10.5px] font-semibold text-zinc-500">{h.seasonCompare.title ?? "지난 시즌 대비"}</p>
-                      {h.seasonCompare.lines.map((l, i) => (
-                        <p key={i} className={i > 0 && h.seasonCompare!.notable ? "mt-0.5 font-semibold" : "mt-0.5"}>{l}</p>
-                      ))}
+                      {/* 문장 안 **…** 는 굵게, 앞의 "* " 는 글머리표(2026-12-23 크래시2 지난 시즌 대비 문구) */}
+                      {(() => {
+                        const lines = h.seasonCompare!.lines;
+                        const structured = lines.some((l) => l.startsWith("* "));
+                        const rich = (t: string) => t.split(/(\*\*[^*]+\*\*)/g).map((part, j) => (part.startsWith("**") && part.endsWith("**") ? <strong key={j} className="font-bold text-zinc-900">{part.slice(2, -2)}</strong> : part));
+                        return lines.map((l, i) => {
+                          if (l.startsWith("* ")) {
+                            return (
+                              <p key={i} className="mt-0.5 flex gap-1.5 pl-1">
+                                <span className="mt-[9px] h-1 w-1 shrink-0 rounded-full bg-zinc-400" />
+                                <span>{rich(l.slice(2))}</span>
+                              </p>
+                            );
+                          }
+                          const semibold = structured ? l.startsWith("▲") : i > 0 && h.seasonCompare!.notable;
+                          return <p key={i} className={semibold ? "mt-0.5 font-semibold" : "mt-0.5"}>{rich(l)}</p>;
+                        });
+                      })()}
                     </div>
                   )}
 

@@ -39,7 +39,7 @@ async function loadOurSeries(
   if (ids.length === 0) return [];
   const { data } = await supabase
     .from("ratings")
-    .select("broadcast_date, start_time, end_time, rating, target_id")
+    .select("broadcast_date, start_time, end_time, rating, share, target_id")
     .in("program_id", ids)
     .eq("source_type", "nielsen_daily")
     .in("target_id", [targetIds.t2049, targetIds.thh])
@@ -49,11 +49,13 @@ async function loadOurSeries(
     .lte("start_time", `${slotTo}:00`)
     .order("broadcast_date");
   const byDate = new Map<string, OurEpisodePoint>();
-  for (const r of (data ?? []) as { broadcast_date: string; start_time: string; end_time: string | null; rating: number | null; target_id: string }[]) {
+  for (const r of (data ?? []) as { broadcast_date: string; start_time: string; end_time: string | null; rating: number | null; share: number | null; target_id: string }[]) {
     if (!weekdays.includes(new Date(`${r.broadcast_date}T00:00:00Z`).getUTCDay())) continue;
     const cur = byDate.get(r.broadcast_date) ?? { date: r.broadcast_date, start: r.start_time, end: r.end_time, p2049: null, household: null };
-    if (r.target_id === targetIds.t2049) cur.p2049 = r.rating;
-    else cur.household = r.rating;
+    if (r.target_id === targetIds.t2049) {
+      cur.p2049 = r.rating;
+      cur.share2049 = r.share;
+    } else cur.household = r.rating;
     byDate.set(r.broadcast_date, cur);
   }
   return [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
@@ -107,7 +109,26 @@ export async function loadStrategyReview(supabase: SupabaseClient, plan: Strateg
             .gte("start_time", `${rv.startFrom}:00`)
             .lte("start_time", `${rv.startTo}:00`);
           const rows = ((data ?? []) as CompRow[]).filter((r) => durationMin(r.start_time, r.end_time) >= MIN_PROGRAM_MINUTES);
-          return [rv.key, dedupeByDate(rows)] as const;
+          const points = dedupeByDate(rows);
+          // 같은 날 본방이 시간대 범위 밖에서 이어 기록된 부분(예: 1회 확대 편성의 후반) — 안내용으로만 붙인다
+          if (rv.role === "head" && points.length > 0) {
+            const { data: more } = await supabase
+              .from("competitor_program_ratings")
+              .select("broadcast_date, start_time, end_time, program_name, rating, share")
+              .eq("our_channel_id", channelId)
+              .eq("competitor_name", rv.competitorName)
+              .eq("target_label", "개인2049")
+              .in("broadcast_date", points.map((p) => p.date))
+              .or(rv.programPatterns.map((p) => `program_name.ilike.%${p}%`).join(","))
+              .ilike("program_name", "%<본>%")
+              .gt("start_time", `${rv.startTo}:00`);
+            for (const m of (more ?? []) as CompRow[]) {
+              if (durationMin(m.start_time, m.end_time) < MIN_PROGRAM_MINUTES) continue;
+              const pt = points.find((p) => p.date === m.broadcast_date);
+              if (pt) pt.extra = [...(pt.extra ?? []), { start: m.start_time, end: m.end_time, rating: m.rating }];
+            }
+          }
+          return [rv.key, points] as const;
         })
       ),
     ]);

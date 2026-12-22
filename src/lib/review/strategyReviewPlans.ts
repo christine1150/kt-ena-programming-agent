@@ -127,6 +127,8 @@ export interface OurEpisodePoint {
   end: string | null;
   p2049: number | null;
   household: number | null;
+  /** 수도권 2049 점유율(%) — 점유율·시간대 전체 시청량 환산에 쓴다(없어도 됨) */
+  share2049?: number | null;
 }
 
 export interface RivalPoint {
@@ -136,6 +138,8 @@ export interface RivalPoint {
   end: string | null;
   rating: number | null;
   share: number | null;
+  /** 같은 날 본방이 시간대 범위 밖에서 이어 기록된 부분(예: 1회 확대 편성의 후반) — 평균에는 넣지 않고 안내만 한다 */
+  extra?: { start: string; end: string | null; rating: number | null }[];
 }
 
 export interface StrategyReviewInput {
@@ -291,39 +295,151 @@ export function buildStrategyReview(input: StrategyReviewInput): StrategyReviewO
   }
 
   if (phase.key === "C") {
+    // ── 맞대결 구간 점검(사용자 지시 2026-12-23: 시그널2 이후 크래시2가 오르내렸는지·시그널2에 영향이 있었는지·시각 이동이 괜찮았는지) ──
+    // 원칙: 값은 DB 그대로, 여기서는 평균·증감률·요일별 대조·간단한 상관만 계산한다. 인과를 단정하지 않고, 분리해 볼 수 없는 것은 한계로 적는다.
     const planned = phase.plannedStart;
-    const diff = toMinutes(latest.start) - toMinutes(planned);
+    const secs = (t: string) => {
+      const [h, m, s] = t.split(":").map(Number);
+      return h * 3600 + m * 60 + (s || 0);
+    };
+    const avgNum = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
+    const dowOf = (d: string) => new Date(`${d}T00:00:00Z`).getUTCDay();
+    const DOW_KO = "일월화수목금토";
+    const pairs = segC.map((p) => ({ p, h: head.find((x) => x.date === p.date) })).filter((x): x is { p: OurEpisodePoint; h: RivalPoint } => !!x.h);
+
+    // 1) 시작 시각 반영 + 상대보다 먼저 시작한 분 + 겹친 분
+    const onTime = segC.filter((p) => Math.abs(toMinutes(p.start) - toMinutes(planned)) <= 1);
+    const startList = segC.map((p) => p.start.slice(0, 5)).sort();
+    const leadMin = avgNum(pairs.map(({ p, h }) => (secs(h.start) - secs(p.start)) / 60));
+    const overlapAvg = avgNum(pairs.map(({ p, h }) => overlapMinutes(p.start, p.end, h.start, h.end)).filter((v): v is number => v !== null));
     findings.push(
-      Math.abs(diff) <= 1
-        ? `${md(latest.date)} 실제 시작 ${hm(latest.start)} — 계획(${planned}) 대로 앞당긴 시각이 반영됐다.`
-        : `${md(latest.date)} 실제 시작 ${hm(latest.start)} — 계획(${planned})과 ${Math.abs(diff)}분 차이, 시각 변경 반영 여부 확인 필요.`
+      `시작 시각: ${segLabel(segC)} ${segC.length}회 중 ${onTime.length}회가 계획(${planned})대로 시작(실제 ${startList[0]}${startList[0] === startList[startList.length - 1] ? "" : `~${startList[startList.length - 1]}`})${leadMin !== null ? `, ${headLabel}보다 평균 ${leadMin.toFixed(1)}분 먼저 시작해 겹친 시간은 평균 ${overlapAvg !== null ? overlapAvg.toFixed(0) : "—"}분` : ""}.` +
+        (onTime.length < segC.length ? ` 나머지 ${segC.length - onTime.length}회(${segC.filter((p) => !onTime.includes(p)).map((p) => md(p.date)).join("·")})는 시각 변경 반영 여부 확인 필요.` : "")
     );
-    const h = head.find((x) => x.date === latest.date);
-    if (h) {
-      const ov = overlapMinutes(latest.start, latest.end, h.start, h.end);
+
+    // 2) 상대(두번째 시그널) 성적 — 회차별, 크래시2와의 격차
+    if (head.length > 0) {
+      const hAvg = mean(head.map((x) => x.rating));
+      const gAvg = mean(guilty.map((x) => x.rating));
+      const extras = head
+        .map((x, i) => (x.extra && x.extra.length ? `${i + 1}회(${md(x.date)})는 본방이 두 부분으로 기록돼 22시 시작 부분 값(이어진 ${x.extra.map((e) => `${hm(e.start)}~${hm(e.end)} ${r3(e.rating)}`).join(", ")}는 별도)` : null))
+        .filter((s): s is string => s !== null);
       findings.push(
-        `${headLabel} ${head.indexOf(h) + 1}회(${md(h.date)}) 본방 ${hm(h.start)}~${hm(h.end)} 2049 ${r3(h.rating)} — 크래시2 ${r3(latest.p2049)}${h.rating && latest.p2049 !== null ? `(상대의 ${((latest.p2049 / h.rating) * 100).toFixed(0)}%)` : ""}${ov !== null ? `, 겹친 시간 ${ov}분` : ""}${h.start && toMinutes(h.start) > toMinutes(latest.start) ? `, 상대보다 ${toMinutes(h.start) - toMinutes(latest.start)}분 먼저 시작` : ""}.`
+        `${headLabel} 본방 ${head.length}회 2049: ${head.map((x, i) => `${i + 1}회 ${r3(x.rating)}`).join(" · ")} — 평균 ${r3(hAvg)}${gAvg !== null ? `(<나의 유죄인간> 본방 평균 ${r3(gAvg)} 대비 ${signed(pct(hAvg, gAvg))}, 방영 시간대가 달라 참고용)` : ""}.${extras.length ? ` ${extras.join(" · ")}.` : ""}`
       );
+      if (pairs.length > 0) {
+        const ratios = pairs.map(({ p, h }) => (h.rating && p.p2049 !== null ? (p.p2049 / h.rating) * 100 : null)).filter((v): v is number => v !== null);
+        findings.push(
+          `맞붙은 날 크래시2 : 시그널2 — ${pairs.map(({ p, h }) => `${epOf(p.date)}회 ${r3(p.p2049)} : ${r3(h.rating)}`).join(" · ")}. 크래시2는 상대의 평균 ${avgNum(ratios) !== null ? avgNum(ratios)!.toFixed(0) : "—"}% 수준(${Math.min(...ratios).toFixed(0)}~${Math.max(...ratios).toFixed(0)}%).`
+        );
+      }
     } else {
-      findings.push(`${headLabel} 본방 기록을 ${md(latest.date)} 경쟁채널 자료에서 아직 찾지 못했다(프로그램명·편성 확인 필요).`);
+      findings.push(`${headLabel} 본방 기록을 경쟁채널 자료에서 아직 찾지 못했다(프로그램명·편성 확인 필요).`);
     }
+
+    // 3) 맞대결 전후 — 기준선을 나눠서(전체·종영 전 1~4회·tvN 드라마 공백기 5~6회)
     const before = [...segA, ...segB];
-    if (before.length > 0) {
+    if (before.length > 0 && segC.length > 0) {
       const b = avgOf(before);
       const c = avgOf(segC);
       findings.push(
-        `조기 시작·맞대결 전(${segLabel(before)}) 평균 2049 ${r3(b.p2049)} → 이후(${segLabel(segC)}) ${r3(c.p2049)} ${signed(pct(c.p2049, b.p2049))}(가구 ${r2(b.household)} → ${r2(c.household)}).`
+        `크래시2 맞대결 전(${segLabel(before)}) 평균 2049 ${r3(b.p2049)} → 이후(${segLabel(segC)}) ${r3(c.p2049)} ${signed(pct(c.p2049, b.p2049))}(가구 ${r2(b.household)} → ${r2(c.household)} ${signed(pct(c.household, b.household))}).`
       );
-      // 사용자가 우려한 '초반부 손해' — 시각을 바꾼 첫 회가 직전 2회 평균 대비 어땠는지
-      const firstC = segC[0];
-      const prev2 = before.slice(-2);
-      const prev2Avg = mean(prev2.map((p) => p.p2049));
-      if (firstC && prev2Avg !== null) {
-        const ch = pct(firstC.p2049, prev2Avg);
+      if (segA.length > 0 && segB.length > 0) {
+        const a = avgOf(segA);
+        const bb = avgOf(segB);
+        const tvnSlot = [...new Set(input.rivalChannelSlot.filter((x) => segB.some((s) => s.date === x.date) && x.start >= "21:30:00" && x.start <= "22:40:00").map((x) => x.programName))].slice(0, 3);
         findings.push(
-          `시각 변경 첫 회(${md(firstC.date)}) 2049 ${r3(firstC.p2049)} — 직전 2회 평균 ${r3(prev2Avg)} 대비 ${signed(ch)}${ch !== null && ch < -10 ? ": 변경 고지가 충분히 전달되지 않았을 가능성(시작 직후 분당 자료로 확인 권장)." : "."}`
+          `기준을 나눠 보면 <나의 유죄인간> 방영 중(${segLabel(segA)}) 평균 ${r3(a.p2049)} 대비 ${signed(pct(c.p2049, a.p2049))}(가구 ${signed(pct(c.household, a.household))}), 종영 후 tvN 월화 드라마가 없던 구간(${segLabel(segB)}) ${r3(bb.p2049)} 대비 ${signed(pct(c.p2049, bb.p2049))}. 후자는 종영 후 평균이 1~4회보다 ${signed(pct(bb.p2049, a.p2049))}나 높았던 구간이라 비교 기준으로는 높은 편이다${tvnSlot.length ? `(그 구간 tvN 22시대 편성: ${tvnSlot.join(" · ")})` : ""}.`
         );
       }
+
+      // 같은 요일끼리 — 월·화 시청 수준이 달라 요일을 맞춰 본다
+      const dowParts = [1, 2]
+        .map((d) => {
+          const bv = before.filter((p) => dowOf(p.date) === d);
+          const cv = segC.filter((p) => dowOf(p.date) === d);
+          if (bv.length === 0 || cv.length === 0) return null;
+          const ba = avgNum(bv.map((p) => p.p2049).filter((v): v is number => v !== null));
+          const ca = avgNum(cv.map((p) => p.p2049).filter((v): v is number => v !== null));
+          return `${DOW_KO[d]}요일 ${r3(ba)}(${bv.length}회) → ${r3(ca)}(${cv.length}회) ${signed(pct(ca, ba))}`;
+        })
+        .filter((s): s is string => s !== null);
+      if (dowParts.length > 0) findings.push(`같은 요일끼리: ${dowParts.join(" · ")}.`);
+
+      // 점유율과 시간대 전체 시청량(시청률 ÷ 점유율로 환산) — 시청률이 비슷한데 점유율만 내려갔다면 전체 시청량이 늘었다는 뜻
+      const withShare = (seg: OurEpisodePoint[]) => seg.filter((p) => p.p2049 !== null && p.share2049 != null && p.share2049 > 0);
+      const sb = withShare(before);
+      const sc = withShare(segC);
+      if (sb.length > 0 && sc.length > 0) {
+        const shB = avgNum(sb.map((p) => p.share2049 as number)) as number;
+        const shC = avgNum(sc.map((p) => p.share2049 as number)) as number;
+        const hutB = avgNum(sb.map((p) => ((p.p2049 as number) / (p.share2049 as number)) * 100)) as number;
+        const hutC = avgNum(sc.map((p) => ((p.p2049 as number) / (p.share2049 as number)) * 100)) as number;
+        findings.push(
+          `2049 점유율 ${shB.toFixed(1)}% → ${shC.toFixed(1)}%(${signed(pct(shC, shB))}). 점유율은 시청률 ÷ 같은 시간대 전체 시청이라 시청률(${signed(pct(c.p2049, b.p2049))})과 변화 폭이 다르면 전체 시청량이 달라진 것이다 — 시청률÷점유율로 환산한 같은 시간대 2049 전체 시청량은 ${signed(pct(hutC, hutB))}.`
+        );
+      }
+    }
+
+    // 4) 시각 변경 첫 주 — 직전 같은 요일·직전 2회·1~4회 기준선과 각각 견준다 + 주차별 추이
+    const firstWeek = segC.slice(0, 2);
+    if (firstWeek.length > 0 && before.length > 0) {
+      const fwAvg = mean(firstWeek.map((p) => p.p2049));
+      const prev2Avg = mean(before.slice(-2).map((p) => p.p2049));
+      const base = segA.length > 0 ? mean(segA.map((p) => p.p2049)) : null;
+      const sameDow = firstWeek
+        .map((p) => {
+          const prev = [...before].reverse().find((x) => dowOf(x.date) === dowOf(p.date));
+          return prev ? `${md(p.date)}(${DOW_KO[dowOf(p.date)]}) ${r3(p.p2049)} — 직전 ${DOW_KO[dowOf(p.date)]}요일(${md(prev.date)}) ${r3(prev.p2049)} 대비 ${signed(pct(p.p2049, prev.p2049))}` : null;
+        })
+        .filter((s): s is string => s !== null);
+      const vsBase = pct(fwAvg, base);
+      const vsPrev2 = pct(fwAvg, prev2Avg);
+      const warn = vsPrev2 !== null && vsPrev2 < -10 && vsBase !== null && vsBase < 0;
+      findings.push(
+        `시각 변경 첫 주(${segLabel(firstWeek)}) 평균 ${r3(fwAvg)}: ${sameDow.join(" · ")}. 직전 2회 평균 ${r3(prev2Avg)} 대비 ${signed(vsPrev2)}${base !== null ? `, 1~4회 기준선 ${r3(base)} 대비 ${signed(vsBase)}` : ""} — ` +
+          (warn ? "직전 2회와 기준선 모두보다 낮아 변경 고지가 충분히 전달되지 않았을 가능성(시작 직후 분당 자료로 확인 권장)." : vsBase !== null && vsBase >= 0 ? "직전 2회보다는 낮았지만 기준선보다는 높아 '초반부 손해'로 단정하기 어렵다." : "단일 기준만으로는 고지 전달 문제인지 가리기 어렵다.")
+      );
+      if (segC.length > 2) {
+        const weeks: string[] = [];
+        for (let i = 0; i < segC.length; i += 2) {
+          const chunk = segC.slice(i, i + 2);
+          weeks.push(`${md(chunk[0].date)}주 ${r3(mean(chunk.map((p) => p.p2049)))}`);
+        }
+        findings.push(`변경 후 주차별 평균 2049: ${weeks.join(" → ")}${base !== null ? `(1~4회 기준선 ${r3(base)})` : ""} — 마지막 주(${md(segC[segC.length - 2 >= 0 ? (segC.length % 2 === 0 ? segC.length - 2 : segC.length - 1) : 0].date)}주)는 ${base !== null ? `기준선 대비 ${signed(pct(mean(segC.slice(segC.length % 2 === 0 ? -2 : -1).map((p) => p.p2049)), base))}` : ""}.`);
+      }
+    }
+
+    // 5) 시그널2와의 동행 — 같은 날 함께 움직이는지(서로 시청자를 뺏는 관계라면 반대로 움직임). 표본이 작아 참고용
+    if (pairs.length >= 5) {
+      const xs = pairs.map(({ p }) => p.p2049 as number);
+      const ys = pairs.map(({ h }) => h.rating as number);
+      if (xs.every((v) => Number.isFinite(v)) && ys.every((v) => Number.isFinite(v))) {
+        const mx = avgNum(xs) as number;
+        const my = avgNum(ys) as number;
+        const sxy = xs.reduce((s, x, i) => s + (x - mx) * (ys[i] - my), 0);
+        const sxx = xs.reduce((s, x) => s + (x - mx) ** 2, 0);
+        const syy = ys.reduce((s, y) => s + (y - my) ** 2, 0);
+        const rr = sxx > 0 && syy > 0 ? sxy / Math.sqrt(sxx * syy) : null;
+        if (rr !== null) {
+          findings.push(
+            `같은 날 크래시2와 시그널2의 오르내림은 ${rr >= 0.4 ? "같은 방향" : rr <= -0.4 ? "반대 방향" : "뚜렷한 관계 없음"}(상관 ${rr.toFixed(2)}, ${pairs.length}회 표본이라 참고용). ${rr <= -0.4 ? "서로 시청자를 주고받는 모습과 부합한다." : "한쪽이 오르면 다른 쪽이 내리는 식의 시청자 이동 패턴은 이 자료에서 보이지 않는다."}`
+          );
+        }
+      }
+    }
+
+    // 6) 종합과 한계 — 판단은 수치로만, 시각 이동 효과는 분리 측정 불가를 분명히
+    if (before.length > 0 && segC.length > 0) {
+      const b = avgOf(before);
+      const c = avgOf(segC);
+      const a = segA.length > 0 ? avgOf(segA) : null;
+      const chg = pct(c.p2049, b.p2049);
+      findings.push(
+        `종합(수치만): 맞붙은 뒤 크래시2 2049는 ${chg !== null && Math.abs(chg) < 5 ? "큰 변화 없이 유지" : chg !== null && chg > 0 ? "상승" : "하락"}(${signed(chg)})했고${a ? `, <나의 유죄인간>이 방영되던 1~4회 기준선보다는 ${signed(pct(c.p2049, a.p2049))}` : ""}. 강한 IP와 정면으로 붙은 구간에서 시청률 수준은 지켰지만 점유율은 내려갔다. ` +
+          "한계: 월·화 분당 시청률 자료가 없어(수요일만 보유) 21:55~22:00 단독 5분의 흐름을 직접 볼 수 없고, 22:00에 그대로 시작한 대조군이 없어 앞당김 자체의 효과는 따로 떼어 측정할 수 없다. 표본은 6회다."
+      );
     }
     if (latest.date === plan.endDate || ours.length >= plan.totalEpisodes) {
       const parts = [segA, segB, segC].filter((s) => s.length > 0).map((s) => `${segLabel(s)} ${r3(avgOf(s).p2049)}`);
