@@ -13,7 +13,13 @@ const {
   VerticalAlign, LineRuleType,
 } = require("docx");
 
-const SKILL = "C:/Users/sky tv/AppData/Roaming/Claude/local-agent-mode-sessions/skills-plugin/f9202597-b6b7-43cc-8152-f50de5910f85/b0046a59-6512-4a04-89c8-8c606a404801/skills/ena-word-report";
+// 스킬 폴더는 앱 업데이트 때 위치가 바뀐다(2026-12-23) — ENA_SKILL_DIR 환경변수 → 알려진 위치 순으로 폰트가 있는 곳을 쓴다.
+const SKILL = [
+  process.env.ENA_SKILL_DIR,
+  "C:/Users/sky tv/AppData/Roaming/Claude/rpm/b0046a59/f9202597/plugin_01KtPBJnaAGex2A1DmHwMF2W/skills/ena-word-report",
+  "C:/Users/sky tv/AppData/Roaming/Claude/local-agent-mode-sessions/skills-plugin/f9202597-b6b7-43cc-8152-f50de5910f85/b0046a59-6512-4a04-89c8-8c606a404801/skills/ena-word-report",
+].find((d) => d && fs.existsSync(path.join(d, "assets", "fonts")));
+if (!SKILL) throw new Error("ena-word-report 스킬 폴더(assets/fonts)를 찾지 못함 — ENA_SKILL_DIR 환경변수로 지정");
 // 머리글 로고는 kt ENA CI(검) — 2026-11-12 사용자 "ENA 로고 대신 이걸로 작게(높이 1cm 이하)"
 const LOGO = path.join(__dirname, "..", "채널 로고", "kt ENA CI (검).png");
 
@@ -71,7 +77,9 @@ const run = (text, fam, size, color = INK, extra = {}) =>
     ...extra,
   });
 
-const TOKEN = /(\*\*.+?\*\*|__.+?__|\(\(.+?\)\))/;
+const TOKEN = /(\*\*.+?\*\*|__.+?__|\(\(.+?\)\)|\[\[.+?\]\])/;
+// [[글자]] = 확대할 만한 콘텐츠를 푸른 글씨로(2026-11-16 사용자 요청), 굵기는 그대로
+const EXPAND = "1F4E9E";
 const splitTokens = (s) => String(s).split(TOKEN).filter((x) => x !== undefined && x !== "");
 
 // 문서 단위 표·글줄 서식(내용 JSON 의 style) — 2026-11-13 사용자 "표 창에 맞춤·여유 있는 높이·내용에 맞는 정렬·증감 색·자사 강조"
@@ -103,6 +111,8 @@ function emit(text, fam, size, color = INK, emphColor = INK, emphFam = F_BOLD) {
       out.push(run(tok.slice(2, -2), emphFam, size, emphColor));
     } else if (tok.startsWith("((") && tok.endsWith("))")) {
       out.push(run("(" + tok.slice(2, -2) + ")", F_THIN, GLOSS, INK3));
+    } else if (tok.startsWith("[[") && tok.endsWith("]]")) {
+      out.push(run(tok.slice(2, -2), fam, size, EXPAND));
     } else {
       out.push(...signSplit(tok, fam, size, color));
     }
@@ -227,6 +237,7 @@ function measureLine(text, fam, size) {
   for (const tok of splitTokens(text)) {
     if (tok.startsWith("**") || tok.startsWith("__")) w += T.textWidth(tok.slice(2, -2), F_BOLD, size);
     else if (tok.startsWith("((")) w += T.textWidth("(" + tok.slice(2, -2) + ")", F_THIN, GLOSS);
+    else if (tok.startsWith("[[")) w += T.textWidth(tok.slice(2, -2), fam, size);
     else w += T.textWidth(tok, fam, size);
   }
   return w;

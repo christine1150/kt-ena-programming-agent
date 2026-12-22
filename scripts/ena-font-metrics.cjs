@@ -3,7 +3,13 @@
 const fs = require("fs");
 const path = require("path");
 
-const FONT_DIR = "C:/Users/sky tv/AppData/Roaming/Claude/local-agent-mode-sessions/skills-plugin/f9202597-b6b7-43cc-8152-f50de5910f85/b0046a59-6512-4a04-89c8-8c606a404801/skills/ena-word-report/assets/fonts";
+// 스킬 폴더 위치는 앱 업데이트 때 바뀐다(2026-12-23) — ENA_SKILL_DIR → 알려진 위치 순으로 찾는다.
+const FONT_DIR = [
+  process.env.ENA_SKILL_DIR,
+  "C:/Users/sky tv/AppData/Roaming/Claude/rpm/b0046a59/f9202597/plugin_01KtPBJnaAGex2A1DmHwMF2W/skills/ena-word-report",
+  "C:/Users/sky tv/AppData/Roaming/Claude/local-agent-mode-sessions/skills-plugin/f9202597-b6b7-43cc-8152-f50de5910f85/b0046a59-6512-4a04-89c8-8c606a404801/skills/ena-word-report",
+].filter(Boolean).map((d) => path.join(d, "assets", "fonts")).find((d) => fs.existsSync(d));
+if (!FONT_DIR) throw new Error("KT Flow 폰트 폴더를 찾지 못함 — ENA_SKILL_DIR 환경변수로 스킬 폴더 지정");
 const FONT_FILES = {
   "KT Flow Black": "KTFLOW-BLACK.TTF",
   "KT Flow Bold": "KTFLOW-BOLD.TTF",
