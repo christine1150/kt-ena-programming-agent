@@ -168,7 +168,7 @@ function buildDb() {
   // 첫 방영 중복 적재(같은 방영 두 벌)
   ratings.push({ source_type: "nielsen_daily", channel_id: "c-ena", program_id: "p-dr-ena", target_id: "t-p2049", broadcast_date: addDays(START, 2), start_time: "21:30:00", rating: 1.2, is_first_run: true, episode_number: 1, created_at: "2026-01-02" });
   // ENA PLAY: 2일만 방영(소표본)
-  // skyUHD 수기 파일(source_type=skyuhd, 타깃 없음): 값 3건 + 0(측정 안 됨) 1건
+  // skyUHD 수기 파일(source_type=skyuhd, 타깃 없음): 값 3건 + 0(실측 0) 1건
   [0.02, 0.03, 0.04, 0].forEach((v, k) => ratings.push({ source_type: "skyuhd", channel_id: "c-sky", program_id: "p-dr-sky", target_id: null, broadcast_date: addDays(START, 8 + k), start_time: "10:40:00", end_time: "11:50:00", rating: v, created_at: "2026-01-01" }));
   for (const d of [5, 12]) ratings.push({ source_type: "nielsen_daily", channel_id: "c-play", program_id: "p-dr-play", target_id: "t-p2049", broadcast_date: addDays(START, d), start_time: "21:30:00", rating: 0.4, is_first_run: false, episode_number: 1, created_at: "2026-01-01" });
   // 다른 시즌(합쳐지면 안 됨)
@@ -228,8 +228,8 @@ async function main() {
   check("ENA_STORY: 프로그램 자료 없음 상태(미방영·0으로 확정 안 함)", (() => { const s = rowOf(all, "ENA_STORY"); return s.status === "NO_PROGRAM_DATA" && s.programAvg === null && s.vsChannel.ratio === null; })());
   check("OLIFE: 이 작품 방영 기록 없음 → 관측 없음", rowOf(all, "OLIFE").status === "NO_OBSERVATION");
   { const sky = rowOf(all, "SKYUHD");
-  check("skyUHD: 수기 파일 방영을 적음(4회·가구 그룹, 0 은 평균에서 제외 → 0.03)", sky.status === "OBSERVED" && sky.kpiGroup === "HH" && sky.airings === 4 && sky.days === 4 && near(sky.programAvg, 0.03), JSON.stringify([sky.status, sky.airings, sky.programAvg]));
-  check("skyUHD: 채널 평균·슬롯 대비는 계산하지 않음, 방송 기록에는 오름(0 은 값 없음)", sky.vsChannel.ratio === null && sky.slot === null && r.airings.filter((a) => a.channelCode === "SKYUHD").length === 4 && r.airings.filter((a) => a.channelCode === "SKYUHD" && a.rating === null).length === 1); }
+  check("skyUHD: 수기 파일 방영을 적음(4회·가구 그룹, 0 도 평균에 넣음 → 0.0225)", sky.status === "OBSERVED" && sky.kpiGroup === "HH" && sky.airings === 4 && sky.days === 4 && near(sky.programAvg, 0.0225), JSON.stringify([sky.status, sky.airings, sky.programAvg]));
+  check("skyUHD: 채널 하루 자료가 없으면 대비 없음·슬롯 대비는 계산하지 않음, 방송 기록에 0 도 값으로 오름", sky.vsChannel.ratio === null && sky.slot === null && r.airings.filter((a) => a.channelCode === "SKYUHD").length === 4 && r.airings.filter((a) => a.channelCode === "SKYUHD" && a.rating === 0).length === 1); }
   check("2049·가구 KPI 그룹 분리", r.groups.length === 2 && r.groups.every((g) => g.rows.every((x) => x.kpiGroup === g.kpiGroup)));
   check("다른 시즌(테스트드라마2)이 합쳐지지 않음", !ena.programIds.includes("p-dr2-ena") && !r.airings.some((a) => a.rating === 3));
   check("연결 확인 필요 후보는 합치지 않고 안내만", r.work.candidateKeys.includes("테스트드라마스페셜") && r.notes.some((n) => n.includes("연결 확인 필요")));

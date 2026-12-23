@@ -623,14 +623,35 @@ export async function loadProgramPerformanceWith(db: PerfDb, query: PerformanceQ
       shareAirings: 0,
       analysis: null,
     };
+    const loadChannelDays = async (targetId: string): Promise<ChannelDayRow[]> =>
+      (
+        await fetchAll<Record<string, unknown>>(
+          (a, b) =>
+            db
+              .from("ratings")
+              .select("broadcast_date, rating, created_at")
+              .eq("channel_id", ch.id)
+              .eq("target_id", targetId)
+              .eq("source_type", "nielsen_daily")
+              .is("program_id", null)
+              .not("rank", "is", null)
+              .gte("broadcast_date", from)
+              .lte("broadcast_date", to)
+              .order("broadcast_date", { ascending: true })
+              .order("id", { ascending: true })
+              .range(a, b),
+          "채널 하루 시청률"
+        )
+      ).map((r) => ({ date: r.broadcast_date as string, rating: r.rating === null || r.rating === undefined ? null : Number(r.rating), createdAt: (r.created_at as string | null) ?? null }));
     if (ch.code === "SKYUHD") {
       // skyUHD 프로그램 시청률은 별도 수기 파일(source_type='skyuhd', 타깃 없음, 가구 기준)이다. 가구 타깃 조회에서만 방영 기록을 적는다 —
-      // 채널 평균·슬롯 대비·종합평가는 닐슨 채널 하루 시청률이 없어 계산하지 않는다(2026-11-19, 행동과학자의 사건파일이 비어 보이던 문제).
+      // 채널 평균 대비는 닐슨 채널 하루 시청률(전국 유료가구, 수기 파일과 같은 기준)로 내고, 슬롯 대비·종합평가는 계산하지 않는다.
       if (evOnly || ti !== 0) return done();
       if (kpiGroup !== "HH") {
         rows.push({ ...base, status: "UNSUPPORTED", statusNote: "skyUHD는 프로그램 시청률이 별도 수기 파일(타깃 없음·가구 기준)이라 수도권 2049 비교에서는 계산하지 않습니다." });
         return done();
       }
+      const chTargetIdOfManual = await targetIdOf(db, channelLabel);
       let manual: WorkAiring[] = [];
       for (let i = 0; i < ids.length; i += IN_CHUNK) {
         const chunk = ids.slice(i, i + IN_CHUNK);
@@ -654,8 +675,8 @@ export async function loadProgramPerformanceWith(db: PerfDb, query: PerformanceQ
             date: r.broadcast_date as string,
             startTime: (r.start_time as string | null) ?? null,
             endTime: (r.end_time as string | null) ?? null,
-            // 수기 파일은 0 이 "측정 안 됨/바닥값"인 경우가 대부분이라 0 은 값이 아닌 것으로 둔다(평균을 눌러 내리지 않게)
-            rating: r.rating === null || r.rating === undefined || Number(r.rating) === 0 ? null : Number(r.rating),
+            // 수기 파일의 0(빈 칸)은 실측 0 이라 평균에 넣는다. null 은 아직 측정 전(2026-12-23 사용자 지시: 방영 전체 평균)
+            rating: r.rating === null || r.rating === undefined ? null : Number(r.rating),
             firstRun: null,
             episode: null,
             createdAt: (r.created_at as string | null) ?? null,
@@ -669,21 +690,27 @@ export async function loadProgramPerformanceWith(db: PerfDb, query: PerformanceQ
         return done();
       }
       const vals = manual.map((r) => r.rating).filter((v): v is number => v !== null);
-      // 시청률 값이 있는 방영이 절반 미만이면(수기 파일은 0 이 대부분) 몇 건 안 되는 값으로 평균을 내면 오해를 부르므로 평균은 비운다
-      const avg = vals.length > 0 && vals.length * 2 >= manual.length ? vals.reduce((s, v) => s + v, 0) / vals.length : null;
+      const nonZero = vals.filter((v) => v > 0).length;
+      // 0 보다 큰 값이 하나도 없으면 평균을 내지 않고, 있으면 0 인 방영까지 넣은 평균을 낸다
+      const avg = nonZero > 0 ? vals.reduce((s, v) => s + v, 0) / vals.length : null;
+      const dayRows = chTargetIdOfManual ? await loadChannelDays(chTargetIdOfManual) : [];
+      const channelDaily = channelDailyMean(dayRows, from, to, channelLabel);
       const dates = [...new Set(manual.map((r) => r.date))].sort();
       rows.push({
         ...base,
         status: "OBSERVED",
-        statusNote: `skyUHD 수기 파일 값(가구 기준) — 시청률이 0 으로 적힌 ${manual.length - vals.length}건은 측정값이 아니라 평균에서 뺐고, 값이 있는 방영이 절반 미만이면 평균을 내지 않습니다. 본·재방 표시와 채널 평균 대비는 계산하지 않습니다.`,
+        statusNote: avg === null ? "skyUHD는 수기 파일 값(가구) — 0보다 큰 방영이 없어 평균을 내지 않습니다." : `skyUHD는 수기 파일 값(가구) — 0%인 방영까지 넣은 ${vals.length}회 평균(이 중 ${vals.length - nonZero}회가 0%)`,
         airings: manual.length,
         days: dates.length,
         unknownRun: { airings: manual.length, days: dates.length, avg },
         programAvg: avg,
+        channelDaily,
+        vsChannel: ratioOf(avg, channelDaily.mean, "채널 하루 시청률 자료 없음"),
         observedFrom: dates[0],
         observedTo: dates[dates.length - 1],
-        sampleState: manual.length >= 8 ? "OK" : "SMALL",
-        summary: avg === null ? `skyUHD 수기 방영 ${manual.length}회(시청률 값이 있는 방영 ${vals.length}회라 평균은 내지 않음)` : `skyUHD 수기 방영 ${manual.length}회, 평균 ${avg.toFixed(4)}`,
+        // 0 보다 큰 방영이 절반 미만이면 몇 건의 값이 평균을 좌우하므로 총평 판단(OK)에서는 뺀다
+        sampleState: manual.length >= 8 && nonZero * 2 >= vals.length ? "OK" : "SMALL",
+        summary: avg === null ? `skyUHD 수기 방영 ${manual.length}회(0보다 큰 값이 없어 평균은 내지 않음)` : `skyUHD 수기 방영 ${manual.length}회, 평균 ${avg.toFixed(4)}(0% ${vals.length - nonZero}회 포함)`,
       });
       for (const r of manual) {
         allDays.add(r.date);
@@ -702,26 +729,7 @@ export async function loadProgramPerformanceWith(db: PerfDb, query: PerformanceQ
     }
 
     // 채널 하루 시청률(랭킹 시트 행, 공식 순위가 붙은 채널 단위 행) — 작품 방영 여부와 무관하게 조회 기간 전체
-    const dayRows = chTargetId && !evOnly
-      ? await fetchAll<Record<string, unknown>>(
-          (a, b) =>
-            db
-              .from("ratings")
-              .select("broadcast_date, rating, created_at")
-              .eq("channel_id", ch.id)
-              .eq("target_id", chTargetId)
-              .eq("source_type", "nielsen_daily")
-              .is("program_id", null)
-              .not("rank", "is", null)
-              .gte("broadcast_date", from)
-              .lte("broadcast_date", to)
-              .order("broadcast_date", { ascending: true })
-              .order("id", { ascending: true })
-              .range(a, b),
-          "채널 하루 시청률"
-        )
-      : [];
-    const dayList = dayRows.map((r): ChannelDayRow => ({ date: r.broadcast_date as string, rating: r.rating === null || r.rating === undefined ? null : Number(r.rating), createdAt: (r.created_at as string | null) ?? null }));
+    const dayList = chTargetId && !evOnly ? await loadChannelDays(chTargetId) : [];
     const channelDaily = channelDailyMean(dayList, from, to, channelLabel);
 
     // 작품 방영 행

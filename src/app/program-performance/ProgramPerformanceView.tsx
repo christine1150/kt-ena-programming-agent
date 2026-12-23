@@ -283,7 +283,7 @@ function ChannelTable({ entries, airing, selected, onSelect, simulcast, otherAir
           </tbody>
         </table>
       </div>
-      <p className="mt-1 text-[12px] text-zinc-500">{TABLE_NOTE}{simulcast.length > 0 ? " · 동시방송 행의 채널 평균은 그 채널의 하루 시청률 평균" : ""}</p>
+      <p className="mt-1 text-[12px] text-zinc-500">{TABLE_NOTE}{simulcast.length > 0 ? " · 동시방송 행의 채널 평균은 그 채널의 하루 시청률 평균" : ""}{entries.filter((e) => e.main.channelCode === "SKYUHD" && e.main.airings > 0 && e.main.statusNote).map((e) => ` · ${e.main.statusNote}`)}</p>
     </section>
   );
 }
