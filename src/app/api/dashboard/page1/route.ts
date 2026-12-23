@@ -17,10 +17,13 @@ import {
 } from "@/lib/targetResolution";
 import { mapWithConcurrency } from "@/lib/concurrency";
 import { loadContentFitTagMaps } from "@/lib/contentFit/tagCache";
-import { buildOriginalProgrammingInsightViaLlm, type OriginalInsightInput } from "@/lib/originalContentInsight";
+import { buildOriginalProgrammingInsightViaLlm, INSIGHT_REJECTED, type OriginalInsightInput } from "@/lib/originalContentInsight";
 import { findStrategyPlan, type StrategyReviewOutput, type StrategyReviewPlan } from "@/lib/review/strategyReviewPlans";
 import { loadStrategyReview } from "@/lib/review/strategyReviewFetch";
 import { loadSeasonCompare } from "@/lib/review/seasonCompareFetch";
+import type { SeasonCompareResult } from "@/lib/review/seasonCompare";
+import { dropMislinkedReruns } from "@/lib/review/rerunGuard";
+import { loadReviewSeriesInfo, type ReviewSeriesInfo } from "@/lib/review/reviewSeriesFetch";
 import { roundRatingForDisplay, roundPercentForDisplay } from "@/lib/ratingRounding";
 import { buildEnaOriginalHighlightSentence, buildRerunHighlightSentence } from "@/lib/enaOriginalHighlight";
 import { buildChannelNarrativeViaLlm } from "@/lib/channelNarrativeLlm";
@@ -751,7 +754,9 @@ export async function GET(request: Request) {
       /** 편성 전략 점검(사용자 지시 2026-11-19) — 계획이 있는 작품만 */
       strategyReview?: StrategyReviewOutput | null;
       /** 지난 시즌 대비 코멘트(사용자 지시 2026-11-25, 기준표에 등록된 작품만) */
-      seasonCompare?: { lines: string[]; notable: boolean; title?: string } | null;
+      seasonCompare?: SeasonCompareResult | null;
+      /** 시작·종료일, 총 회차, 전작 평균(핵심 요약용, 2026-12-23) */
+      seriesInfo?: ReviewSeriesInfo | null;
     })[];
     weekly: OriginalWeeklyRow[];
   };
@@ -795,7 +800,8 @@ export async function GET(request: Request) {
       martFingerprint([asOfDate]),
       () => supabase.rpc("get_original_content_daily", { p_as_of_date: asOfDate })
     );
-    const daily = (dailyRows ?? []) as OriginalDailyRow[];
+    // 자정을 넘겨 끝난 본방이 자기 자신이나 본방 전에 나간 방송을 "당일재방"으로 잡던 연결 오류를 뺀다(rerunGuard.ts, 2026-12-23)
+    const daily = ((dailyRows ?? []) as OriginalDailyRow[]).map(dropMislinkedReruns);
 
     // 동시간대 경쟁 프로그램(§1.2) — "수요일 나는 SOLO는 SBS Plus와 동시방송을 비교" 같은
     // 요청을 프로그램명을 하드코딩하지 않고 일반화: 화이트리스트에 걸린 채널마다
@@ -1080,15 +1086,10 @@ export async function GET(request: Request) {
               .sort((a, b) => (b.competitor_rating ?? 0) - (a.competitor_rating ?? 0))
           : [];
         const targetRank = row.matched_rating !== null ? 1 + beatenBy.length : null;
-        // 기존 클라이언트 로직(Dashboard.tsx buildOriginalInsight)과 동일한 카니발라이제이션
-        // 판정 기준(자체재방 유입률 - 타채널재방 유입률 >= 10%p)을 서버에서도 그대로 재현 —
-        // LLM에게는 "의심되는지 여부"만 힌트로 주고, 최종 언급 여부/문구는 LLM이 정한다.
         const selfRerunUpliftPct =
           row.self_rerun_rating !== null && row.matched_rating !== null && row.matched_rating > 0
             ? (row.self_rerun_rating / row.matched_rating) * 100
             : null;
-        const cannibalizationSuspected =
-          selfRerunUpliftPct !== null && row.retention_pct !== null && row.rerun_channel_code !== null && selfRerunUpliftPct - row.retention_pct >= 10;
 
         // 사용자 지시(2026-09-02): "소숫점 아래 3자리 규칙 위반(강력한 규칙 적용)" — 이 LLM
         // 호출은 지금까지 raw DB 정밀도(5자리)를 그대로 프롬프트에 넣고 있어(다른 브리핑 LLM
@@ -1108,7 +1109,8 @@ export async function GET(request: Request) {
           matchedHouseholdRating: ratingFmt(row.matched_household_rating),
           householdRatingChangePct: pctFmt(row.household_rating_change_pct),
           householdChangeWithinNoise: row.household_change_noise?.withinNoise ?? null,
-          achievementPct: pctFmt(achievementPctByCode2.get(row.broadcast_channel_code) ?? null),
+          channelTargetLabel: channelByCode.get(row.broadcast_channel_code)?.primary_target ?? null,
+          channelDailyAchievementPct: pctFmt(achievementPctByCode2.get(row.broadcast_channel_code) ?? null),
           matchedReach: roundPercentForDisplay(row.matched_reach, 2),
           targetRank,
           householdRank: row.householdRank,
@@ -1122,16 +1124,15 @@ export async function GET(request: Request) {
           ageBreakdownTop3: row.age_breakdown ? row.age_breakdown.slice(0, 3).map((a) => ({ label: a.label, rating: ratingFmt(a.rating) ?? a.rating })) : null,
           prevDramaName: row.prev_drama_name,
           prevDramaChangePct: pctFmt(row.prev_drama_change_pct),
-          cannibalizationSuspected,
         };
         // 성능 개선(2026-09-17): 같은 날짜·같은 입력이면 문장도 같으므로 결과를 캐시해 하루 첫
         // 조회 이후의 OpenAI 왕복(호출당 최대 8초)을 없앤다 — 입력이 바뀌면 지문이 달라져 자동
         // 재생성되고, 캐시가 없거나 실패하면 지금까지와 똑같이 그 자리에서 생성한다.
-        const schedulingInsight =
+        const insightText =
           row.matched_rating !== null
-            ? await cachedLlmText("original_insight", asOfDate, input, () => buildOriginalProgrammingInsightViaLlm(input))
+            ? await cachedLlmText("original_insight_v3", asOfDate, input, () => buildOriginalProgrammingInsightViaLlm(input))
             : null;
-        return { ...row, schedulingInsight };
+        return { ...row, schedulingInsight: insightText === INSIGHT_REJECTED ? null : insightText };
       })
     );
 
@@ -1459,7 +1460,7 @@ export async function GET(request: Request) {
       )
     );
     // 사용자 지시(2026-11-25): 크래시2 등 지난 시즌이 있는 작품은 지난 시즌 성과와 견준 코멘트를 붙인다(seasonCompare.ts, 계산만·LLM 없음)
-    const seasonCompareByRow = new Map<string, { lines: string[]; notable: boolean; title?: string } | null>();
+    const seasonCompareByRow = new Map<string, SeasonCompareResult | null>();
     await Promise.all(
       dailyWithManualReport.map(async (row) => {
         const chId = channels.find((c) => c.code === row.broadcast_channel_code)?.id;
@@ -1467,8 +1468,11 @@ export async function GET(request: Request) {
         seasonCompareByRow.set(`${row.broadcast_channel_code}__${row.matched_start_time}__${row.matched_program_name}`, await loadSeasonCompare(supabase, row.broadcast_channel_code, chId, row.matched_program_name, asOfDate));
       })
     );
+    // 사용자 지시(2026-12-23): 핵심 요약이 종영작을 결산하려면 시작·종료일, 총 회차, 전작 평균이 필요하다(reviewSeriesFetch.ts)
+    const seriesInfoByRow = await loadReviewSeriesInfo(supabase, dailyWithManualReport, new Map(channels.map((c) => [c.code, c.id])), asOfDate);
     const dailyWithSlotBaseline = dailyWithManualReport.map((row) => ({
       ...row,
+      seriesInfo: seriesInfoByRow.get(`${row.broadcast_channel_code}__${row.whitelist_program_name}`) ?? null,
       seasonCompare: seasonCompareByRow.get(`${row.broadcast_channel_code}__${row.matched_start_time}__${row.matched_program_name}`) ?? null,
       slotBaseline: slotBaselineByRowKey.get(`${row.broadcast_channel_code}__${row.matched_start_time}__${row.matched_program_name}`) ?? null,
       strategyReview: strategyReviewByProgram.get(findStrategyPlan(row.broadcast_channel_code, row.matched_program_name, asOfDate)?.id ?? "") ?? null,

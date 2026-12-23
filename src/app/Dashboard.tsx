@@ -11,6 +11,10 @@ import { ChannelLogo } from "@/components/ChannelLogo";
 import { ReviewEpisodeChart, type EpisodeChartPoint } from "@/components/ReviewEpisodeChart";
 import type { RankSlide } from "@/lib/rankSlide";
 import type { StrategyReviewOutput } from "@/lib/review/strategyReviewPlans";
+import type { SeasonCompareResult } from "@/lib/review/seasonCompare";
+import type { ReviewSeriesInfo } from "@/lib/review/reviewSeriesFetch";
+import { buildPerformanceSummary, isFinale, onlyBroadcastDays, seriesForSummary, type PerformanceSummary } from "@/lib/review/performanceSummary";
+import { StrategyReviewBox } from "@/components/review/StrategyReviewBox";
 import type { DemoRetention, LineupBaseline, LineupShift, LineupShiftResult } from "@/lib/lineupHandoff";
 import ReviewPanels, { type ReviewPanelItem } from "@/components/home/ReviewPanels";
 import { channelBrandSolid } from "@/lib/dashboard/channelBrandColors";
@@ -191,7 +195,9 @@ interface OriginalDailyItem {
   // 사용자 지시(2026-11-19): 채널이 밝힌 편성 전략(크래시2 21:55 조기 시작·tvN 시그널2 맞대결 등)의 기간별 점검(route.ts, 계획 있는 작품만)
   strategyReview?: StrategyReviewOutput | null;
   // 사용자 지시(2026-11-25): 지난 시즌(예: 크래시 시즌1) 대비 코멘트 — 더 좋은 성과·최고 기록이면 notable
-  seasonCompare?: { lines: string[]; notable: boolean; title?: string } | null;
+  seasonCompare?: SeasonCompareResult | null;
+  // 사용자 지시(2026-12-23): 핵심 요약의 종영 결산용 — 시작·종료일, 총 회차, 전작 평균(route.ts가 주요 콘텐츠 관리에서 읽음)
+  seriesInfo?: ReviewSeriesInfo | null;
   // 사용자 지시(2026-08-26): "1페이지 <주요 컨텐츠 리뷰>는 PD가 직접 작성한 보고서 내용으로
   // 덮어써서 반영" — 관리자가 올린 회차별 수동 리포트(manual-drama-report 업로드)가 있으면
   // 함께 내려온다. 없으면 null(기존 자동 계산 그대로 표시).
@@ -593,6 +599,8 @@ function fmtTime(t: string): string {
 // 10분" 같은 자연스러운 한국어 시간대+시각으로. 00~01시는 이 앱의 "02~26시" 편성일 관행대로
 // 전날 심야 방송의 연장으로 보고 "밤"에 포함시킨다(자정 넘었다고 "새벽"으로 바뀌지 않음).
 // 사용자 지시(2026-10-07): "주요 연령대는 2049이므로 2049 위주로" — 2049가 주 KPI인 채널(Group A). 나머지 채널은 유료방송가구가 주 타깃이다.
+/** 특정 프로그램 근거 없이 채널 순위만 내려간 날의 진단 문구 */
+const RANK_DROP_DIAGNOSIS = "순위 하락 — 시간대별 하락 구간 확인 필요";
 const PRIMARY_2049_CODES = new Set(["ENA", "ENA_DRAMA", "ENA_PLAY"]);
 function fmtTimeKorean(t: string): string {
   const [hStr, mStr] = t.split(":");
@@ -649,7 +657,7 @@ function buildChannelNarrative(
     sentences.push({
       tier: 1,
       priority: Math.abs(s.rating_delta_pct),
-      text: `시청률이 최근 4주 평균(${formatRating(s.baseline_avg_rating)}) 대비 ${Math.abs(s.rating_delta_pct).toFixed(1)}% ${dir}한 ${formatRating(s.today_rating)}을 기록했습니다.`,
+      text: `시청률이 최근 4주 평균(${formatRating(s.baseline_avg_rating)}) 대비 ${Math.abs(s.rating_delta_pct).toFixed(1)}% ${dir}한 ${formatRating(s.today_rating)}을 기록함.`,
     });
   }
 
@@ -665,7 +673,7 @@ function buildChannelNarrative(
         sentences.push({
           tier: 1,
           priority: Math.abs(totalPct) * 1.2,
-          text: `같은 요일 기준 전전주(${formatRating(w2)}) → 전주(${formatRating(w1)}) → 오늘(${formatRating(t)})로 ${isRising ? "2주 연속 상승" : "2주 연속 하락"} 추세입니다.`,
+          text: `같은 요일 기준 전전주(${formatRating(w2)}) → 전주(${formatRating(w1)}) → 오늘(${formatRating(t)})로 ${isRising ? "2주 연속 상승" : "2주 연속 하락"} 추세임.`,
         });
       }
     }
@@ -678,7 +686,7 @@ function buildChannelNarrative(
         tier: 1,
         priority: Math.abs(diff) * 3,
         // 사용자 지시(2026-09-20): "평소 평균 N위 같은 정보는 무조건 반올림으로 정수로 표현".
-        text: `순위가 최근 4주 평균(${Math.round(s.baseline_avg_rank)}위)보다 ${Math.round(Math.abs(diff))}위 ${diff >= 0 ? "상승" : "하락"}한 ${s.today_rank}위입니다.`,
+        text: `순위가 최근 4주 평균(${Math.round(s.baseline_avg_rank)}위)보다 ${Math.round(Math.abs(diff))}위 ${diff >= 0 ? "상승" : "하락"}한 ${s.today_rank}위를 기록함.`,
       });
     }
   }
@@ -693,7 +701,7 @@ function buildChannelNarrative(
       sentences.push({
         tier: 1,
         priority: Math.abs(dowPct) * 0.7,
-        text: `오늘 요일은 평소(최근 4주) 이 채널이 ${dowPct >= 0 ? "강세" : "약세"}를 보이는 요일입니다(같은 요일 평균 ${formatRating(dowBaseline)} vs 전체 평균 ${formatRating(s.baseline_avg_rating)}).`,
+        text: `오늘 요일은 평소(최근 4주) 이 채널이 ${dowPct >= 0 ? "강세" : "약세"}를 보이는 요일임(같은 요일 평균 ${formatRating(dowBaseline)}, 전체 평균 ${formatRating(s.baseline_avg_rating)}).`,
       });
     }
   }
@@ -711,7 +719,7 @@ function buildChannelNarrative(
       sentences.push({
         tier: 1,
         priority: Math.abs(pct),
-        text: `'${s.top_program_name}'${josaIga(s.top_program_name)} 오늘 ${formatRating(s.top_program_rating)}(${s.top_program_start_time ? fmtTime(s.top_program_start_time) : ""})로, 같은 요일·시간대(본방 슬롯) 기준 최근 8주 평균(${formatRating(s.top_program_baseline_avg)})보다 ${Math.abs(pct).toFixed(0)}% ${pct >= 0 ? "높은" : "낮은"} 성적을 냈습니다.`,
+        text: `'${s.top_program_name}'${josaIga(s.top_program_name)} 오늘 ${formatRating(s.top_program_rating)}(${s.top_program_start_time ? fmtTime(s.top_program_start_time) : ""})로, 같은 요일·시간대(본방 슬롯) 기준 최근 8주 평균(${formatRating(s.top_program_baseline_avg)})보다 ${Math.abs(pct).toFixed(0)}% ${pct >= 0 ? "높음" : "낮음"}.`,
       });
     }
   }
@@ -728,7 +736,7 @@ function buildChannelNarrative(
     sentences.push({
       tier: 1,
       priority: Math.abs(s.decline_program_delta_pct) * 0.9,
-      text: `'${s.decline_program_name}'${josaEunNeun(s.decline_program_name)} 오늘 ${formatRating(s.decline_program_rating)}(${s.decline_program_start_time ? fmtTime(s.decline_program_start_time) : ""})로, 이 프로그램의 같은 요일·시간대(본방 슬롯) 기준 최근 8주 평균(${formatRating(s.decline_program_baseline_avg)})보다 ${Math.abs(s.decline_program_delta_pct).toFixed(0)}% 하락해 평균을 끌어내렸습니다.`,
+      text: `'${s.decline_program_name}'${josaEunNeun(s.decline_program_name)} 오늘 ${formatRating(s.decline_program_rating)}(${s.decline_program_start_time ? fmtTime(s.decline_program_start_time) : ""})로, 이 프로그램의 같은 요일·시간대(본방 슬롯) 기준 최근 8주 평균(${formatRating(s.decline_program_baseline_avg)})보다 ${Math.abs(s.decline_program_delta_pct).toFixed(0)}% 낮음.`,
     });
   }
 
@@ -743,7 +751,7 @@ function buildChannelNarrative(
     sentences.push({
       tier: 2,
       priority: 20,
-      text: `최근 4주 강세 시간대(${s.baseline_peak_hour}시대)와 달리 오늘은 ${s.today_peak_hour}시대에 가장 높은 시청률(${peakDetail})을 보였습니다.`,
+      text: `최근 4주 강세 시간대(${s.baseline_peak_hour}시대)와 달리 오늘은 ${s.today_peak_hour}시대에 가장 높은 시청률(${peakDetail})을 기록함.`,
     });
   }
 
@@ -764,7 +772,7 @@ function buildChannelNarrative(
         sentences.push({
           tier: 2,
           priority: Math.abs(pct) * 0.8,
-          text: `${lead} 오늘 시청률 ${formatRating(h.today_top_rating)}(점유율 ${h.today_top_share?.toFixed(2) ?? "—"}%)로 같은 요일·시간대(본방 슬롯) 기준 최근 8주 평균(${formatRating(h.baseline_avg_rating)})보다 ${Math.abs(pct).toFixed(0)}% ${pct >= 0 ? "높은" : "낮은"} 성과를 냈습니다.`,
+          text: `${lead} 오늘 시청률 ${formatRating(h.today_top_rating)}(점유율 ${h.today_top_share?.toFixed(2) ?? "—"}%)로 같은 요일·시간대(본방 슬롯) 기준 최근 8주 평균(${formatRating(h.baseline_avg_rating)})보다 ${Math.abs(pct).toFixed(0)}% ${pct >= 0 ? "높음" : "낮음"}.`,
         });
       }
     }
@@ -784,7 +792,7 @@ function buildChannelNarrative(
       sentences.push({
         tier: 2,
         priority: isZeroedOut(notable) ? 1 : Math.abs(notable.delta_pct!),
-        text: `${shortDemoLabel(notable.label)} 시청률이 최근 4주 평균보다 ${Math.abs(notable.delta_pct!).toFixed(0)}% ${notable.delta_pct! >= 0 ? "상승한" : "하락한"} ${formatRating(notable.today)}을 기록했습니다.`,
+        text: `${shortDemoLabel(notable.label)} 시청률이 최근 4주 평균보다 ${Math.abs(notable.delta_pct!).toFixed(0)}% ${notable.delta_pct! >= 0 ? "상승한" : "하락한"} ${formatRating(notable.today)}을 기록함.`,
       });
     }
   }
@@ -793,7 +801,7 @@ function buildChannelNarrative(
   // 않고 별도 필드로 돌려줘서 렌더링 쪽에서 색을 입힐 수 있게 한다.
   const leadPrefix = leadSentence ? `${leadSentence} ` : "";
   if (sentences.length === 0) {
-    const fallback = `${leadPrefix}특별한 변화 없이 최근 4주 평균 수준을 유지했습니다.`;
+    const fallback = `${leadPrefix}최근 4주 평균과 유사한 수준을 기록함.`;
     return { channelName, text: fallback, sentences: [fallback] };
   }
   // 사용자 지시(2026-08-21): 배치 위계 — tier 1(총평, PD·임원진이 바로 이해)을 앞에, tier 2(전문
@@ -893,7 +901,7 @@ function ActionCopyBlock({ resolved, size }: { resolved: ResolvedAction; size: "
   return (
     <div className={`mt-2 flex flex-col gap-1 ${base} leading-snug`}>
       {copy?.headline && <p className="font-semibold text-zinc-900">{copy.headline}</p>}
-      {line && !(copy?.headline && line === "전반적 시청 흐름 약세로 순위 하락") && (
+      {line && !(copy?.headline && line === RANK_DROP_DIAGNOSIS) && (
         <p className="flex flex-wrap items-center gap-1.5 font-medium" style={{ color: actionColor(kind, false) }} title={line}>
           {line}
           {/* 사용자 지시(2026-09-18): 이 액션의 근거 프로그램이 Page 2에서 이미 판정된 경우에만 태그를 붙인다(없으면 생략) */}
@@ -1163,7 +1171,8 @@ function buildChannelInsightSummary(
       // 문장으로서 어색했다 — 없는 원인을 지어내지 않으면서도 "OO 때문에 하락"처럼 완결된
       // 문장이 되도록 "전반적 시청 흐름 약세로"(이미 계산된 채널 전체 등락이라는 사실 그대로)로
       // 바꾼다.
-      actionLine = diff >= 0 ? null : "전반적 시청 흐름 약세로 순위 하락";
+      // 문구 조정(2026-12-23): 확인되지 않은 원인("시청 흐름 약세로")을 쓰지 않고, 확인할 일을 적는다.
+      actionLine = diff >= 0 ? null : RANK_DROP_DIAGNOSIS;
       // 특정 프로그램 근거가 아니라 채널 순위 변동만으로 나온 진단이라 태그를 달지 않는다.
       if (actionLine) actionKind = "diagnosis";
     }
@@ -2967,31 +2976,72 @@ function computeHistoricalRetentionAvgPct(history: RatingHistoryResult | null, s
   return retentions.length > 0 ? retentions.reduce((a, b) => a + b, 0) / retentions.length : null;
 }
 
+/** 가구 동시간대 순위 — PD 리포트 값이 있으면 그 값(제목의 순위와 같은 기준) */
+function householdRankOf(item: OriginalDailyItem): number | null {
+  return item.manualReport?.competitor_rank_snapshot?.own?.householdRank ?? item.householdRank;
+}
+
+// 핵심 요약(사용자 지시 2026-12-23) — 채널 핵심 타깃의 추세·수준·순위를 먼저, 종영작은 최종회·전체 평균·전작·지난 시즌을 결산한다(performanceSummary.ts).
+function buildReviewSummary(item: OriginalDailyItem, rank: number | null, asOfDate: string | null | undefined): PerformanceSummary | null {
+  if (item.matched_rating === null || !asOfDate || (item.partSeries && item.partSeries.length >= 2)) return null;
+  const is2049 = PRIMARY_2049_CODES.has(item.broadcast_channel_code);
+  const info = item.seriesInfo ?? null;
+  const toValues = (pts: RatingHistoryPoint[] | undefined) =>
+    onlyBroadcastDays((pts ?? []).flatMap((p) => (p.rating === null ? [] : [{ date: p.broadcast_date, rating: p.rating }])), info?.weekdays ?? [], asOfDate);
+  const own2049 = toValues(item.ratingHistory?.own2049);
+  const ownHousehold = toValues(item.ratingHistory?.ownHousehold);
+  const prior = { date: item.prior_occurrence_date, rating: item.prior_occurrence_rating };
+  const noPrior = { date: null, rating: null };
+  const p2049 = is2049 ? seriesForSummary(own2049, item.matched_rating, prior, asOfDate) : own2049;
+  const household = is2049 ? seriesForSummary(ownHousehold, item.matched_household_rating, noPrior, asOfDate) : seriesForSummary(ownHousehold, item.matched_rating, prior, asOfDate);
+  const main = is2049 ? p2049 : household;
+  const ended = isFinale(info, asOfDate, item.episode_number, main);
+  return buildPerformanceSummary({
+    channelCode: item.broadcast_channel_code,
+    primary: is2049 ? "p2049" : "household",
+    p2049,
+    household,
+    seriesStart: info?.startDate ?? null,
+    episodeNumber: item.episode_number,
+    targetRank: rank,
+    householdRank: householdRankOf(item),
+    changeWithinNoise: item.prior_change_noise?.withinNoise ?? null,
+    slotBaseline: item.slotBaseline,
+    finale: ended ? { totalEpisodes: info!.expectedEpisodes!, predecessor: info!.predecessor, season: item.seasonCompare?.finaleRatios ?? null } : null,
+  });
+}
+
 function buildOriginalInsight(
   item: OriginalDailyItem,
   rank: number | null,
   beatenBy: OriginalCompetitorHighlight[],
   // 사용자 지시(2026-08-21, 179회 리뷰 재학습): 참고 리포트의 첫 줄("[179회_이슈] 전회 대비
   // 타깃 및 가구 전 지표 감소, 도달율 1% 이하... / 목표 대비 누적 104.0% 달성")처럼 여러 지표를
-  // 한 문장으로 종합하는 헤드라인 요약을 만들려면 채널의 "목표 대비 누적 달성률"이 필요 —
-  // Dashboard 최상위에서 이미 계산된 achievementPct를 그대로 전달받는다(새 계산 없음).
-  channelAchievementPct: number | null
+  // 한 문장으로 종합하는 헤드라인 요약을 만들려면 채널의 목표 달성률이 필요 — Dashboard 최상위 값을 그대로 전달받는다.
+  // 바로잡음(2026-12-23): achievementPct는 "당일" 채널 목표 달성률인데 "누적"으로 적혀 있었다 — 당일과 연간 누적을 나눠 받는다. 프로그램 목표가 아니다.
+  channelGoal: { dailyPct: number | null; ytdPct: number | null },
+  summary: PerformanceSummary | null
 ): OriginalInsightBlock {
+  const targetName = PRIMARY_2049_CODES.has(item.broadcast_channel_code) ? "수도권 2049" : "유료방송가구";
+  const vsMain = (pct: number) => (Math.abs(pct - 100) < 0.5 ? "본방과 동일한 시청률을 기록함" : `본방 시청률의 ${pct.toFixed(1)}% 수준을 기록함`);
   const bullets: string[] = [];
   const secondaryBullets: string[] = [];
   const broadcastChannelName = CHANNEL_NAME_BY_CODE[item.broadcast_channel_code] ?? item.broadcast_channel_code;
 
-  // 1) 목표 달성도 — 명세 문구 그대로 "핵심 요약: 목표 대비 누적 XX.X% 달성"(라벨이 "핵심 요약:"
-  // 인 것도 명세 원문 그대로 — 절 앞머리 라벨이지 다른 지표를 더 붙이지 않는다).
-  if (channelAchievementPct !== null) {
-    bullets.push(`핵심 요약: 목표 대비 누적 ${channelAchievementPct.toFixed(1)}% 달성`);
+  // 1) 채널 목표 달성률 — 당일과 연간 누적은 다른 값이다. 프로그램 목표와 헷갈리지 않게 "채널 목표"로 적는다.
+  if (channelGoal.dailyPct !== null || channelGoal.ytdPct !== null) {
+    const parts = [
+      channelGoal.dailyPct !== null ? `당일 ${channelGoal.dailyPct.toFixed(1)}%` : null,
+      channelGoal.ytdPct !== null ? `연간 누적 ${channelGoal.ytdPct.toFixed(1)}%` : null,
+    ].filter(Boolean);
+    bullets.push(`${broadcastChannelName} 채널 목표(${targetName}) 달성률: ${parts.join(", ")}`);
   }
 
-  // 2) 리드인 견인 효과
+  // 2) 본방 직전 재방(리드인) — 본방과의 수치 비교만 적는다(효과로 부르지 않음, 2026-12-23)
   if (item.pre_rerun_rating !== null && item.matched_rating !== null && item.pre_rerun_rating > 0) {
     const upliftPct = ((item.matched_rating - item.pre_rerun_rating) / item.pre_rerun_rating) * 100;
     bullets.push(
-      `리드인 효과: ${item.pre_rerun_start_time ? fmtTimeKorean(item.pre_rerun_start_time) : ""} 전회 직전 재방(${formatRating(item.pre_rerun_rating)}%) 방영, 본방은 리드인 대비 ${Math.abs(upliftPct).toFixed(0)}% ${upliftPct >= 0 ? "높았음" : "낮았음"}`
+      `본방 직전 전회 재방(${item.pre_rerun_start_time ? fmtTimeKorean(item.pre_rerun_start_time) : "시각 미확인"}) 시청률은 ${formatRating(item.pre_rerun_rating)}%로, 본방 시청률이 이보다 ${Math.abs(upliftPct).toFixed(0)}% ${upliftPct >= 0 ? "높음" : "낮음"}`
     );
   }
 
@@ -3001,7 +3051,7 @@ function buildOriginalInsight(
   // 직재방, ENA Play 직재방, SBS Plus 동시방송 등으로 표기" — 이 문장에 채널명이 아예 없었던
   // 것도 채널명을 붙여 어느 채널의 본방인지 항상 드러나게 한다.
   if (item.matched_rating !== null) {
-    bullets.push(`${broadcastChannelName} 본방송 시청률 ${formatRating(item.matched_rating)}% 기록`);
+    bullets.push(`${broadcastChannelName} 본방 ${targetName} 시청률 ${formatRating(item.matched_rating)}% 기록`);
   }
 
   // 3.5) 동시방송 성적 — 사용자 지시(2026-08-26): "동시방송을 할 경우에는 동시 방송 성적을
@@ -3034,8 +3084,8 @@ function buildOriginalInsight(
     // 0%일 때는 사실 그대로 "실질적인 유입 견인 효과를 거두지 못함"으로 바꾼다.
     bullets.push(
       formatRating(item.rerun_rating) === "0"
-        ? `${rerunChannelName} ${rerunLabel} 효과: ${rerunChannelName} ${rerunLabel}(${rerunTimeText}) 시청률은 0%를 기록하여 실질적인 유입 견인 효과를 거두지 못함`
-        : `${rerunChannelName} ${rerunLabel} 효과: ${rerunChannelName} ${rerunLabel}(${rerunTimeText}) 시청률은 ${formatRating(item.rerun_rating)}%(본방 대비 ${crossRetentionPct.toFixed(1)}%)로 ${crossRetentionPct < 10 ? "유입 효과 미미" : "유입을 견인함"}`
+        ? `${rerunChannelName} ${rerunLabel}(${rerunTimeText}) 시청률은 0%를 기록함`
+        : `${rerunChannelName} ${rerunLabel}(${rerunTimeText}) 시청률은 ${formatRating(item.rerun_rating)}%로, ${vsMain(crossRetentionPct)}`
     );
     // 사용자 지시(2026-09-07): "유입 효과나 직재방 성과가 평균보다 낮다면 편성 효과가 낮다고
     // 솔직하게 말할것" — 이 재방 채널의 과거 유지율 평균(이미 있는 회차별 추이 데이터로 계산,
@@ -3043,10 +3093,8 @@ function buildOriginalInsight(
     historicalAvgRetention = computeHistoricalRetentionAvgPct(item.ratingHistory, item.rerun_channel_code);
     if (historicalAvgRetention !== null && crossRetentionPct < historicalAvgRetention) {
       secondaryBullets.push(
-        `${rerunChannelName} ${rerunLabel} 유지율이 ${crossRetentionPct.toFixed(1)}%로 이 프로그램의 과거 평균(${historicalAvgRetention.toFixed(1)}%)보다 낮음 — 이번 ${rerunLabel} 편성 효과가 평소보다 낮았던 것으로 보임`
+        `${rerunChannelName} ${rerunLabel} 시청률은 본방의 ${crossRetentionPct.toFixed(1)}% 수준으로, 이 프로그램의 지난 회차 평균(${historicalAvgRetention.toFixed(1)}%)보다 낮음`
       );
-    } else if (crossRetentionPct < 10) {
-      secondaryBullets.push(`${rerunChannelName} ${rerunLabel} 유지율이 ${crossRetentionPct.toFixed(1)}%로 낮아, 실질적인 유입 효과는 제한적으로 보임`);
     }
   }
 
@@ -3064,12 +3112,12 @@ function buildOriginalInsight(
       const top = item.competitorHighlights[0]; // 이미 시청률 내림차순 정렬됨
       const ratio = item.matched_rating / top.competitor_rating!;
       secondaryBullets.push(
-        `동시간대 1위 달성: 경쟁사인 ${top.competitor_name} ${top.competitor_program_name}(${formatRating(top.competitor_rating)}%) 대비 ${ratio.toFixed(1)}배 높은 시청률로 동시간대 타깃 1위 사수`
+        `동시간대 ${targetName} 1위: 2위 ${top.competitor_name} ${top.competitor_program_name}(${formatRating(top.competitor_rating)}%)의 ${ratio.toFixed(1)}배 수준을 기록함`
       );
     } else if (rank !== null && rank > 1 && beatenBy.length > 0) {
       const named = beatenBy.slice(0, 3).map((c) => `${c.competitor_name} ${shortProgramName(c.competitor_program_name)}(${formatRating(c.competitor_rating)}%)`).join(", ");
       const extra = beatenBy.length > 3 ? ` 외 ${beatenBy.length - 3}개` : "";
-      secondaryBullets.push(`동시간대 ${rank}위 기록: ${named}${extra}보다 낮았음`);
+      secondaryBullets.push(`동시간대 ${targetName} ${rank}위: ${named}${extra}보다 낮음`);
     }
   }
 
@@ -3081,7 +3129,7 @@ function buildOriginalInsight(
         ? `${item.prev_drama_change_pct >= 0 ? "▲" : "▼"} ${Math.abs(item.prev_drama_change_pct).toFixed(1)}%`
         : null;
     secondaryBullets.push(
-      `신규 오리지널 드라마 초반 비교: 직전 작품 '${item.prev_drama_name}'의 방영 기간 평균(${formatRating(item.prev_drama_avg_rating)}%${item.prev_drama_episode_count ? `, ${item.prev_drama_episode_count}회분` : ""}) 대비 오늘 ${item.episode_number}회는 ${formatRating(item.matched_rating)}%${changeText ? `로 ${changeText} 변동` : ""}`
+      `전작 비교: 직전 작품 '${item.prev_drama_name}'의 방영 기간 평균(${formatRating(item.prev_drama_avg_rating)}%${item.prev_drama_episode_count ? `, ${item.prev_drama_episode_count}회분` : ""}) 대비 오늘 ${item.episode_number}회는 ${formatRating(item.matched_rating)}%${changeText ? `(${changeText})` : ""}를 기록함`
     );
   }
 
@@ -3096,31 +3144,28 @@ function buildOriginalInsight(
     // 사용자 지시(2026-09-06): 위 재방 효과 문장과 동일하게, 0%일 땐 "견인함" 대신 사실 그대로.
     secondaryBullets.push(
       formatRating(item.self_rerun_rating) === "0"
-        ? `${broadcastChannelName} ${selfRerunLabel} 효과: 본방 종료 후 재방(${selfRerunTimeText}) 시청률은 0%를 기록하여 실질적인 유입 견인 효과를 거두지 못함`
-        : selfRetentionPct < 10
-          ? `${broadcastChannelName} ${selfRerunLabel} 효과: 본방 종료 후 재방(${selfRerunTimeText}) 시청률은 ${formatRating(item.self_rerun_rating)}%로, 본방 대비 ${selfRetentionPct.toFixed(1)}%에 그쳐 유입 효과 미미`
-          : `${broadcastChannelName} ${selfRerunLabel} 효과: 본방 종료 후 재방(${selfRerunTimeText}) 시청률은 ${formatRating(item.self_rerun_rating)}%로, 본방 대비 ${selfRetentionPct.toFixed(1)}%의 시청 유입을 견인함`
+        ? `${broadcastChannelName} ${selfRerunLabel}(${selfRerunTimeText}) 시청률은 0%를 기록함`
+        : `${broadcastChannelName} ${selfRerunLabel}(${selfRerunTimeText}) 시청률은 ${formatRating(item.self_rerun_rating)}%로, ${vsMain(selfRetentionPct)}`
     );
   }
 
   // 도달율 — 1% 미만이면 시청률/점유율이 양호해도 "본 사람의 폭 자체가 좁다"는 별도 신호.
   if (item.matched_reach !== null && item.matched_reach < 1) {
-    secondaryBullets.push(`도달률(Reach) ${item.matched_reach.toFixed(2)}%로 1% 미만 — 시청은 유지되고 있으나 시청 가구의 폭 자체는 좁음`);
+    secondaryBullets.push(`도달률(Reach)은 ${item.matched_reach.toFixed(2)}%로 1% 미만에 그침`);
   }
 
   // [편성 인사이트] — 여러 근거를 모두 짚을 수 있어 배열로 관리한다. 각 항목은 패턴이 실제로
   // 있을 때만 추가된다.
   const schedulingNote: string[] = [];
 
-  // 자체 재방 유입이 타 채널 재방 유입보다 뚜렷하게(10%p 이상) 높을 때만 카니발라이제이션
-  // 가능성을 짚는다. 패턴이 없으면 생성하지 않는다(단정 회피).
+  // 자체 재방 비율이 타 채널 재방 비율보다 뚜렷하게(10%p 이상) 높을 때만 두 값을 나란히 적는다(시청자 이동은 단정하지 않음).
   // 사용자 지시(2026-09-03): "본채널"이라는 말 대신 채널명을 그대로 쓴다. 조사(이/가)는 채널명
   // 끝음절에 맞춰 josaIga()로 정확히 붙인다(이미 이 파일이 다른 서술문에서 쓰는 헬퍼 재사용).
   if (selfRetentionPct !== null && crossRetentionPct !== null && rerunChannelName && selfRetentionPct - crossRetentionPct >= 10) {
     const selfLabelForNote = item.self_rerun_type ?? "직재방";
     const rerunLabelForNote = item.rerun_type ?? "직재방";
     schedulingNote.push(
-      `${broadcastChannelName} ${selfLabelForNote}으로 인한 ${rerunChannelName} 카니발라이제이션 가능성 — ${broadcastChannelName}${josaIga(broadcastChannelName)} 본방 종료 후 자체 재방을 배치함에 따라 재시청·유입 수요가 ${broadcastChannelName}로 집중되어, ${rerunChannelName}의 ${rerunLabelForNote} 편성은 시청률 견인 효과를 거의 보지 못한 것으로 보입니다(동시에 관찰된 패턴 — 인과관계로 단정하지 않음). ${rerunChannelName}의 재방 시점 분산이나 타깃층 맞춤형 차별화 편성을 검토해볼 만합니다.`
+      `${broadcastChannelName} ${selfLabelForNote}은 본방의 ${selfRetentionPct.toFixed(1)}%, ${rerunChannelName} ${rerunLabelForNote}은 본방의 ${crossRetentionPct.toFixed(1)}% 수준으로 자체 재방 시청률이 더 높음(수치 비교이며, 두 채널 간 시청자 이동 여부는 확인되지 않음).`
     );
   }
 
@@ -3129,13 +3174,16 @@ function buildOriginalInsight(
   // rerunChannelName/item.matched_reach)만 재사용 — 새 계산·새 조회 없음.
   const situationLine =
     item.matched_rating !== null
-      ? `${broadcastChannelName} 오늘 ${formatRating(item.matched_rating)}%${rank !== null ? ` (동시간대 ${rank}위)` : ""}`
+      ? `${targetName} ${formatRating(item.matched_rating, item.broadcast_channel_code)}%${rank !== null ? ` · 동시간대 ${rank}위` : ""}${
+          PRIMARY_2049_CODES.has(item.broadcast_channel_code) && item.matched_household_rating !== null
+            ? ` / 가구 ${formatRating(item.matched_household_rating, item.broadcast_channel_code)}%${householdRankOf(item) !== null ? ` · ${householdRankOf(item)}위` : ""}`
+            : ""
+        }`
       : null;
 
   let causeLine: string | null = null;
-  if (historicalAvgRetention !== null && crossRetentionPct !== null && crossRetentionPct < historicalAvgRetention && rerunChannelName) {
-    causeLine = `${rerunChannelName} 재방 유지율 ${crossRetentionPct.toFixed(1)}%로 과거 평균(${historicalAvgRetention.toFixed(1)}%)보다 낮음`;
-  } else if (rank !== null && rank > 1 && beatenBy.length > 0) {
+  // 재방 시청률 비율은 본방 성과의 원인이 될 수 없어 이 칸에서 뺐다(2026-12-23) — 인사이트 전문의 수치 비교로만 남는다.
+  if (rank !== null && rank > 1 && beatenBy.length > 0) {
     // 사용자 지시(2026-10-28): "더 높게 집계됨(순위 관측, 원인 아님)"은 빼고 동시간대 상위 콘텐츠를 시청률과 함께 나열한다(최대 3개).
     // 추가 지시(2026-10-28): "상위 콘텐츠:" 문구 삭제, 시청률은 소수 둘째 자리 반올림, 채널명이 프로그램명 앞에 또 붙은 경우(JTBC JTBC뉴스룸) 한 번만,
     // 많이 밀린 경우 뉴스·스포츠보다 드라마·예능 같은 콘텐츠를 먼저 보여준다(장르 열이 없어 이름으로 뉴스·스포츠를 가려낸다).
@@ -3157,7 +3205,7 @@ function buildOriginalInsight(
       .join(", ");
     causeLine = `동시간대 ${rank}위 — ${topNamed}${ordered.length > 3 ? ` 외 ${ordered.length - 3}개` : ""}`;
   } else if (rank === 1) {
-    causeLine = "동시간대 타깃 1위 — 경쟁 프로그램 대비 우위 유지";
+    causeLine = "동시간대 1위 — 앞선 경쟁 프로그램 없음";
   }
 
   // 액션 아이템은 KEEP/MOVE/REPLACE/STRENGTHEN/TEST 배지를 쓰지 않는다 — 그 5태그는
@@ -3165,13 +3213,16 @@ function buildOriginalInsight(
   // 시점엔 그 계산값이 없어(CLAUDE.md "No Hallucination" 원칙), 같은 배지를 붙이면 검증된
   // Page 2 판정처럼 보여 혼동을 줄 수 있다. 대신 실제로 계산된 신호가 있을 때만 평문으로 제안.
   let actionLine: string | null = null;
-  // 문구 기준(2026-10-14): "~ 필요"만 적지 않고 왜(수치)와 무엇을 할지를 함께 적는다 — 발동 조건은 그대로다.
-  if (historicalAvgRetention !== null && crossRetentionPct !== null && crossRetentionPct < historicalAvgRetention) {
-    actionLine = causeLine && causeLine.includes("재방 유지율")
-      ? "직재방 시간대 변경 검토"
-      : `직재방 유지율 ${crossRetentionPct.toFixed(1)}%로 과거 평균(${historicalAvgRetention.toFixed(1)}%)보다 낮음 — 직재방 시간대 변경 검토`;
+  // 문구 기준(2026-10-14): "~ 필요"만 적지 않고 왜(수치)와 무엇을 할지를 함께 적는다.
+  // 순서(2026-12-23): 종영작 → 핵심 타깃 연속 하락 → 도달률 → 재방 비율 → 순위. 근거 수치가 없으면 액션을 만들지 않는다.
+  if (summary?.kind === "finale") {
+    actionLine = "종영작 — 추가 편성 조치 없음";
+  } else if (summary && summary.declineStreak >= 3) {
+    actionLine = `${targetName} ${summary.declineStreak}회 연속 하락 — ${summary.declineFromEp !== null ? `${summary.declineFromEp}회 이후` : "하락 구간의"} 편성 시각·동시간대 경쟁 편성 변화 점검`;
   } else if (item.matched_reach !== null && item.matched_reach < 1) {
-    actionLine = `도달률 ${item.matched_reach.toFixed(2)}%로 1% 미만 — 시청 가구 폭을 넓힐 방안 검토`;
+    actionLine = `도달률 ${item.matched_reach.toFixed(2)}%로 1% 미만 — 신규 시청자 확보 방안 검토`;
+  } else if (historicalAvgRetention !== null && crossRetentionPct !== null && crossRetentionPct < historicalAvgRetention) {
+    actionLine = `${rerunChannelName} ${item.rerun_type ?? "직재방"} 시청률이 본방의 ${crossRetentionPct.toFixed(1)}%로 지난 회차 평균(${historicalAvgRetention.toFixed(1)}%)보다 낮음 — 재방 시간대 변경 검토`;
   } else if (rank !== null && rank > 2) {
     actionLine = `동시간대 ${rank}위 — 상위 프로그램과의 시청률 격차 확인`;
   }
@@ -4056,28 +4107,26 @@ function buildOriginalDailyBriefing(daily: OriginalDailyItem[]): OriginalDailyBr
   // 2편 이상일 때만 이 집계 문장을 쓰고, 1편뿐이면 아래 mostMoved 문장이 그 프로그램의 등락을
   // 이미 개별적으로 설명하므로 생략한다.
   if (withChange.length >= 2) {
-    aggregateParts.push(`전회 대비로는 ${risingCount}편 상승, ${fallingCount}편 하락했습니다.`);
+    aggregateParts.push(`전회 대비 ${risingCount}편 상승, ${fallingCount}편 하락함.`);
   }
   let mostMoved: OriginalDailyBriefingResult["mostMoved"] = null;
   const mostMovedItem = [...withChange].sort((a, b) => Math.abs(b.prior_rating_change_pct!) - Math.abs(a.prior_rating_change_pct!))[0];
-  if (mostMovedItem && mostMovedItem.prior_rating_change_pct !== null && Math.abs(mostMovedItem.prior_rating_change_pct) >= 10) {
+  // 1편뿐인 날은 핵심 요약이 이미 그 등락을 말하므로 쓰지 않는다(2026-12-23)
+  if (withChange.length >= 2 && mostMovedItem && mostMovedItem.prior_rating_change_pct !== null && Math.abs(mostMovedItem.prior_rating_change_pct) >= 10) {
     const name = mostMovedItem.matched_program_name;
     // 사용자 지시(2026-09-06): 시청률이 0%까지 떨어진 경우 "▼100%로 가장 뚜렷하게 움직였다"는
     // 표현은 마치 유의미한 변화처럼 들려 오해를 줄 수 있다 — 객관적 사실 위주 문장으로 대체.
-    // IPTV 활용 3단계 2순위(2026-11-11): 그 등락이 채널 닐슨 회차 간 흔들림 안이면 "뚜렷하게 움직였다"고 하지 않는다.
     const changeText = `${mostMovedItem.prior_rating_change_pct >= 0 ? "▲" : "▼"} ${Math.abs(mostMovedItem.prior_rating_change_pct).toFixed(1)}%`;
     const sentence =
       mostMovedItem.matched_rating === 0
-        ? `'${name}'${josaEunNeun(name)} 타깃 시청률 0%로 유의미한 시청 지표를 확보하지 못했습니다.`
-        : mostMovedItem.prior_change_noise?.withinNoise
-          ? `'${name}'${josaEunNeun(name)} 전회 대비 ${changeText}였지만 이 채널의 회차 변동 범위 안이라, 한 회 등락보다 여러 회 평균을 함께 보는 것이 좋습니다.`
-          : `'${name}'${josaIga(name)} 전회 대비 ${changeText}로 가장 뚜렷하게 움직였습니다.`;
+        ? `'${name}'${josaEunNeun(name)} 핵심 타깃 시청률 0%를 기록함.`
+        : `'${name}'${josaEunNeun(name)} 전회 대비 ${changeText}로, 오늘 리뷰 작품 중 등락 폭이 가장 큼.`;
     mostMoved = { rowKey: `${mostMovedItem.broadcast_channel_code}-${mostMovedItem.matched_start_time}`, sentence };
   }
   const withRerun = withRating.filter((d) => d.self_rerun_rating !== null && d.matched_rating! > 0);
   if (withRerun.length > 0) {
     const avgRetention = withRerun.reduce((sum, d) => sum + (d.self_rerun_rating! / d.matched_rating!) * 100, 0) / withRerun.length;
-    aggregateParts.push(`당일 자체 재방이 있었던 ${withRerun.length}편은 평균 본방 대비 ${avgRetention.toFixed(0)}% 시청률을 유지했습니다.`);
+    aggregateParts.push(`당일 자체 재방이 있는 ${withRerun.length}편의 재방 시청률은 평균 본방의 ${avgRetention.toFixed(0)}% 수준임.`);
   }
   return { aggregate: aggregateParts.length > 0 ? aggregateParts.join(" ") : null, mostMoved };
 }
@@ -4389,6 +4438,7 @@ function OriginalContentReportCard({
   report,
   enaAccentColor,
   achievementPctByCode,
+  ytdAchievementPctByCode,
   themeColorByCode,
   asOfDate,
 }: {
@@ -4396,8 +4446,9 @@ function OriginalContentReportCard({
   asOfDate?: string | null;
   report: OriginalContentSummary;
   enaAccentColor: string;
-  // 사용자 지시(2026-08-21, 179회 리뷰 재학습): 핵심 요약 문장의 "목표 대비 누적 N% 달성"용.
+  // 채널 목표 달성률 — 당일 값과 연간 누적(올해 평균 ÷ 목표) 값(2026-12-23: 당일 값이 "연간 누적"으로 표기되던 오류를 바로잡으며 둘로 나눔)
   achievementPctByCode: Map<string, number | null>;
+  ytdAchievementPctByCode: Map<string, number | null>;
   // 사용자 지시(2026-08-22): 본방/직후재방 채널명을 그 채널 로고 색으로 굵게 표시하기 위해.
   themeColorByCode: Map<string, string | null>;
 }) {
@@ -4439,7 +4490,9 @@ function OriginalContentReportCard({
               const isLastDaily = idx === sortedDaily.length - 1;
               const headline = buildOriginalHeadline(h);
               const achievementPct = achievementPctByCode.get(h.broadcast_channel_code) ?? null;
-              const insight = buildOriginalInsight(h, headline?.rank ?? null, headline?.beatenBy ?? [], achievementPct);
+              const ytdAchievementPct = ytdAchievementPctByCode.get(h.broadcast_channel_code) ?? null;
+              const perfSummary = buildReviewSummary(h, headline?.rank ?? null, asOfDate);
+              const insight = buildOriginalInsight(h, headline?.rank ?? null, headline?.beatenBy ?? [], { dailyPct: achievementPct, ytdPct: ytdAchievementPct }, perfSummary);
               // 콘텐츠 크리에이터 개선안(2026-09-09): PD 수동 리포트가 있으면 그 원문(요약·
               // 타깃시청률·플랫폼시청률·경쟁상황)을 "편성 인사이트"의 1순위 콘텐츠로 쓴다 —
               // AI 종합 문장(schedulingInsight)보다 PD 본인이 직접 분석한 내용이 더 근거가 두텁다.
@@ -4501,8 +4554,8 @@ function OriginalContentReportCard({
                   const pdDetails = manualHeadline?.filter((b) => b.label !== null) ?? [];
                   const summaryNode = pdSummary
                     ? highlightChannelNames(pdSummary, channelColors)
-                    : h.schedulingInsight
-                      ? highlightNarrativeText(h.schedulingInsight, NARRATIVE_UP_COLOR, NARRATIVE_DOWN_COLOR, 600)
+                    : perfSummary
+                      ? perfSummary.sentences.join(" ")
                       : null;
                   const changeColor = (v: number) => (v >= 0 ? NARRATIVE_UP_COLOR : NARRATIVE_DOWN_COLOR);
                   const hasImmersion = h.matched_share !== null || h.matched_time_spent_seconds !== null || h.matched_time_spent_share !== null || h.matched_reach !== null;
@@ -4544,7 +4597,7 @@ function OriginalContentReportCard({
                           {pdDetails.length === 0 && (insight.situationLine || insight.causeLine || insight.actionLine) && (
                             <div className="space-y-1.5 text-[13.5px] leading-relaxed text-zinc-700">
                               {insight.situationLine && <p><b className="mr-1.5 text-[11px] text-zinc-500">현황</b>{highlightChannelNames(insight.situationLine, channelColors)}</p>}
-                              {insight.causeLine && <p><b className="mr-1.5 text-[11px] text-zinc-500">원인</b>{highlightChannelNames(insight.causeLine, channelColors)}</p>}
+                              {insight.causeLine && <p><b className="mr-1.5 text-[11px] text-zinc-500">원인(참고)</b>{highlightChannelNames(insight.causeLine, channelColors)}</p>}
                               <p><b className="mr-1.5 text-[11px] text-zinc-500">액션</b>{insight.actionLine ?? "현재 편성 유지"}</p>
                             </div>
                           )}
@@ -4577,8 +4630,9 @@ function OriginalContentReportCard({
                               </div>
                             ))
                           ) : (
-                            !pdSummary && h.schedulingInsight === null && insight.schedulingNote.length > 0 && (
-                              <div className="border-t border-zinc-200/70 pt-3">
+                            !pdSummary && (h.schedulingInsight !== null || insight.schedulingNote.length > 0) && (
+                              <div className="space-y-1.5 border-t border-zinc-200/70 pt-3">
+                                {h.schedulingInsight !== null && <p className="text-[13.5px] leading-relaxed text-zinc-700">{highlightNarrativeText(h.schedulingInsight, NARRATIVE_UP_COLOR, NARRATIVE_DOWN_COLOR, 600)}</p>}
                                 {insight.schedulingNote.map((note, i) => (
                                   <p key={i} className="text-[13.5px] leading-relaxed text-zinc-700">{highlightNarrativeText(note, NARRATIVE_UP_COLOR, NARRATIVE_DOWN_COLOR, 600)}</p>
                                 ))}
@@ -4726,7 +4780,8 @@ function OriginalContentReportCard({
                         )}
                         {(() => {
                           // IPTV 활용 3단계 2순위(2026-11-11): 등락이 이 채널 닐슨 회차 간 흔들림 안이면 작게 표시(마우스를 올리면 근거)
-                          const nz = describeEpisodeNoise(h.prior_change_noise);
+                          // 같은 방향이 2회 이상 이어지면 한 회 등락이 아니라 추세이므로 이 표시를 숨긴다(2026-12-23)
+                          const nz = perfSummary && Math.abs(perfSummary.streak) >= 2 ? null : describeEpisodeNoise(h.prior_change_noise);
                           return nz ? (
                             <span className="whitespace-nowrap rounded-full border border-zinc-200 px-2 py-0.5 text-[11.5px] font-normal text-zinc-500" title={nz.title}>
                               {nz.badge}
@@ -4774,7 +4829,8 @@ function OriginalContentReportCard({
                       {hasKeyMetrics && (
                         <p className="flex flex-wrap items-baseline gap-x-3.5 gap-y-0.5">
                           <span className="text-[10.5px] font-semibold text-zinc-400">핵심 지표</span>
-                          {achievementPct !== null && <span className="whitespace-nowrap">목표 달성(연간 누적) <b className="font-semibold tabular-nums text-zinc-800">{achievementPct.toFixed(1)}%</b></span>}
+                          {achievementPct !== null && <span className="whitespace-nowrap" title="프로그램 목표가 아니라 채널 목표 시청률 기준">채널 목표 달성(당일) <b className="font-semibold tabular-nums text-zinc-800">{achievementPct.toFixed(1)}%</b></span>}
+                          {ytdAchievementPct !== null && <span className="whitespace-nowrap" title="올해 1월 1일부터 기준일까지 채널 평균 시청률 ÷ 채널 목표">연간 누적 <b className="font-semibold tabular-nums text-zinc-800">{ytdAchievementPct.toFixed(1)}%</b></span>}
                           {h.pre_rerun_rating !== null && (
                             <span className="whitespace-nowrap" title="전회 재방">
                               리드인 <b className="font-semibold tabular-nums text-zinc-800">{formatRating(h.pre_rerun_rating, h.broadcast_channel_code)}</b>
@@ -4811,7 +4867,7 @@ function OriginalContentReportCard({
                           )}
                           {insight.causeLine && (
                             <div className="hidden min-w-0 border-l-2 border-zinc-200 pl-3 sm:block">
-                              <p className="text-[10.5px] font-medium text-zinc-500">원인</p>
+                              <p className="text-[10.5px] font-medium text-zinc-500" title="동시간대 경쟁 상황 참고 — 시청률 등락의 원인으로 확인된 것은 아님">원인(참고)</p>
                               <p className="text-[13px] leading-snug text-zinc-700">{highlightChannelNames(insight.causeLine, channelColors)}</p>
                             </div>
                           )}
@@ -4849,30 +4905,8 @@ function OriginalContentReportCard({
                   )}
 
                   {/* 편성 전략 점검(사용자 지시 2026-11-19) — 채널이 밝힌 전략이 있는 작품만, 기간(구간)에 맞는 관점과 DB 회차 값 비교를 보여 준다 */}
-                  {h.strategyReview && h.strategyReview.findings.length > 0 && (
-                    <div className="mt-5 rounded-lg border border-zinc-200 bg-zinc-50/60 px-4 py-3.5">
-                      <p className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                        <span className="text-[11px] font-semibold" style={{ color: accent }}>편성 전략 점검</span>
-                        <span className="text-[13px] font-semibold text-zinc-900">{h.strategyReview.phaseTitle}</span>
-                      </p>
-                      <p className="mt-1 text-[12px] leading-snug text-zinc-500">{h.strategyReview.focus}</p>
-                      <ul className="mt-2.5 space-y-1.5">
-                        {h.strategyReview.findings.map((f, i) => (
-                          <li key={i} className="flex gap-2 text-[13px] leading-relaxed text-zinc-700">
-                            <span className="mt-[9px] h-1 w-1 shrink-0 rounded-full bg-zinc-400" />
-                            <span>{highlightNarrativeText(f, NARRATIVE_UP_COLOR, NARRATIVE_DOWN_COLOR, 600)}</span>
-                          </li>
-                        ))}
-                      </ul>
-                      {(h.strategyReview.context.length > 0 || h.strategyReview.upcoming.length > 0) && (
-                        <div className="mt-3 space-y-1 border-t border-zinc-200/70 pt-2.5 text-[11.5px] leading-snug text-zinc-500">
-                          {h.strategyReview.context.map((c, i) => (
-                            <p key={`c${i}`}>{c}</p>
-                          ))}
-                          {h.strategyReview.upcoming.length > 0 && <p className="font-medium text-zinc-600">다음 점검: {h.strategyReview.upcoming.join(" · ")}</p>}
-                        </div>
-                      )}
-                    </div>
+                  {h.strategyReview && (h.strategyReview.findings.length > 0 || h.strategyReview.report) && (
+                    <StrategyReviewBox review={h.strategyReview} accent={accent} upColor={NARRATIVE_UP_COLOR} downColor={NARRATIVE_DOWN_COLOR} rich={(t) => highlightNarrativeText(t, NARRATIVE_UP_COLOR, NARRATIVE_DOWN_COLOR, 600)} />
                   )}
 
                   {/* ④ 펼침 칩 — 분당 시청률 · 인사이트 전문 · 참고 타깃·비교 */}
@@ -6482,6 +6516,7 @@ export default function Dashboard({ isAdmin }: { isAdmin?: boolean }) {
                   report={data.originalContentReport}
                   enaAccentColor={byCode.get("ENA")?.themeColor ?? "#6366f1"}
                   achievementPctByCode={new Map(data.channels.map((c) => [c.code, c.achievementPct]))}
+                  ytdAchievementPctByCode={new Map(data.channels.map((c) => [c.code, c.ytdAvgRating !== null && c.targetRating ? (c.ytdAvgRating / c.targetRating) * 100 : null]))}
                   themeColorByCode={themeByCode}
                   asOfDate={data.asOfDate}
                 />

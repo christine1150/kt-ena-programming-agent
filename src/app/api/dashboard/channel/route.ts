@@ -7,6 +7,7 @@ import { getCurrentSession } from "@/lib/adminAuth";
 import { buildYtdGoalBriefing, type YtdGoalRow } from "@/lib/ytdGoalBriefing";
 import { resolveProgramLevelTargetLabel, EXTRA_TARGET_LABELS_BY_CHANNEL, resolveMarketYtdTargetLabel, resolveRankSheetTargetLabel } from "@/lib/targetResolution";
 import { buildEnaOriginalHighlightSentence, buildRerunHighlightSentence, buildRerunCauseAndStrategy } from "@/lib/enaOriginalHighlight";
+import { dropMislinkedReruns } from "@/lib/review/rerunGuard";
 import { buildBriefingReportViaLlm, type BriefingReport } from "@/lib/briefingReportLlm";
 // 사용자 지시(2026-09-18): WHY? 진단이 causeClassifier.ts의 편성량/성과 항등 분해를 쓰도록,
 // Page 1 월간 리뷰가 이미 쓰는 프라임 정의(하나의 정의만 쓴다는 원칙)를 그대로 재사용.
@@ -1251,7 +1252,7 @@ export async function GET(request: Request) {
   let rerunLeadSentence: string | null = null;
   // 사용자 지시(2026-09-30): 직재방 유지율 판정에 따른 원인·전략 문구 — buildRerunHighlightSentence
   // 와 같은 rows에서 함께 만든다(재조회 없음).
-  let rerunCauseAndStrategy: { cause: string; strategy: string } | null = null;
+  let rerunCauseAndStrategy: { cause: string; strategy: string | null } | null = null;
   if (!isRangeMode) {
     type OriginalDailyRawRow = {
       broadcast_channel_code: string;
@@ -1266,6 +1267,11 @@ export async function GET(request: Request) {
       rerun_program_name: string | null;
       rerun_start_time: string | null;
       rerun_rating: number | null;
+      rerun_type: "직재방" | "당일재방" | null;
+      matched_start_time: string | null;
+      matched_end_time: string | null;
+      self_rerun_start_time: string | null;
+      self_rerun_type: "직재방" | "당일재방" | null;
       self_rerun_rating: number | null;
     };
     // 성능 개선(2026-09-17): Page 1과 완전히 같은 인자(p_as_of_date)로 부르는 조회라 채널 무관
@@ -1278,7 +1284,8 @@ export async function GET(request: Request) {
       martFingerprint([dateTo]),
       () => supabase.rpc("get_original_content_daily", { p_as_of_date: dateTo })
     );
-    const rows = (originalDaily ?? []) as OriginalDailyRawRow[];
+    // 자정을 넘겨 끝난 본방이 자기 자신이나 본방 전에 나간 방송을 당일재방으로 잡던 연결 오류를 뺀다(홈과 같은 점검, rerunGuard.ts)
+    const rows = ((originalDaily ?? []) as OriginalDailyRawRow[]).map(dropMislinkedReruns);
     if (channel.code === "ENA") {
       enaOriginalDaily = rows
         .filter((r) => r.broadcast_channel_code === "ENA")

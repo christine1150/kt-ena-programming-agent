@@ -62,7 +62,7 @@ export function buildEnaOriginalHighlightSentence(
     if (d.simulcast_channel_code && d.simulcast_rating !== null && d.simulcast_rating !== undefined) {
       notes.push(`${CHANNEL_NAME_BY_CODE[d.simulcast_channel_code] ?? d.simulcast_channel_code} 동시방송 ${formatRating(d.simulcast_rating)}%`);
     } else if (d.self_rerun_rating !== null && d.matched_rating !== null && d.matched_rating > 0) {
-      notes.push(`자체 재방 유지율 ${((d.self_rerun_rating / d.matched_rating) * 100).toFixed(1)}%`);
+      notes.push(`자체 재방은 본방의 ${((d.self_rerun_rating / d.matched_rating) * 100).toFixed(1)}% 수준`);
     }
     const rerunNote = notes.length > 0 ? ` — ${notes.join(", ")}` : "";
     return `'${d.featured_display_name ?? d.matched_program_name}' 수2049 ${formatRating(d.matched_rating)}${hh}${rerunNote}`;
@@ -70,18 +70,15 @@ export function buildEnaOriginalHighlightSentence(
   return `${parts.join(", ")}.`;
 }
 
-// 사용자 지시(2026-09-30): "직재방 성과에 대한 분석 문구가 이상해. 본방 대비 10%밖에 되지
-// 않는데... 'ENA Drama 직재방 성과 미흡. 본방 대비 유지율 10.1%로...'와 같이 정확하게
-// 이야기 하기." — 기존 문장은 유지율 숫자만 괄호로 덧붙이고 그 숫자가 좋은지 나쁜지에 대한
-// 판정이 전혀 없어, 10%든 90%든 같은 어조로 읽혔다. retention_pct 구간별로 성과 판정 문구를
-// 앞에 붙인다(새 지표를 만들지 않고 이미 있는 retention_pct만 구간화).
-// 기준값: 명확한 근거 문헌은 없으나 "직후재방 유지율은 본방 대비 절반 이상이면 양호"가 편성팀
-// 통념적 기준이라 50%/80%로 3단 구분한다 — 향후 실측 데이터가 쌓이면 조정 가능.
-function rerunVerdict(retentionPct: number | null): { label: string; tone: "bad" | "warn" | "good" } | null {
-  if (retentionPct === null) return null;
-  if (retentionPct < 50) return { label: "성과 미흡", tone: "bad" };
-  if (retentionPct < 80) return { label: "성과 보통", tone: "warn" };
-  return { label: "성과 양호", tone: "good" };
+// 재방 성적 표기(사용자 지시 2026-12-23): 본방 대비 비율은 수치 비교로만 쓴다. 50%/80%로 나누던 '성과 미흡·보통·양호' 판정과
+// '유지율·흡수율·유입' 표현은 근거가 확인되지 않아 없앴다(2026-09-30 문구를 대체). 판단 근거는 같은 자리 최근 4주 평균 대비 등락이다.
+const mainRatioText = (pct: number) => (Math.abs(pct - 100) < 0.5 ? "본방과 동일" : `본방의 ${pct.toFixed(1)}% 수준`);
+
+/** 같은 채널·요일·시각의 최근 4주 평균 대비 등락(%) — 표본이 없으면 null */
+function vsSlotAvgPct(d: EnaOriginalHighlightItem): number | null {
+  const avg = d.rerun_slot_recent_avg;
+  if (!avg?.avg_rating || avg.sample_count <= 0 || d.rerun_rating === null || d.rerun_rating === undefined) return null;
+  return ((d.rerun_rating - avg.avg_rating) / avg.avg_rating) * 100;
 }
 
 // 사용자 지시(2026-08-26): 위에서 뺀 "다른 채널로의 직후재방" 성적을, 실제로 그 재방을 트는
@@ -97,64 +94,32 @@ export function buildRerunHighlightSentence(
   if (items.length === 0) return null;
   const parts = items.map((d) => {
     const label = d.rerun_type ?? "직재방";
-    const verdict = rerunVerdict(d.retention_pct);
-    // 사용자 예시 형태: "ENA Drama 직재방 성과 미흡. 본방 대비 유지율 10.1%로 4주 평균 대비
-    // 하락세를 보임." — 이전 버전은 "하락세를 보임/견조함"이 retention_pct 임계값(성과 판정)
-    // 에서 나온 고정 문구라 "4주 평균"이라는 말과 달리 실제 4주 평균값을 전혀 보지 않았다.
-    // 같은 슬롯의 실측 4주 평균(rerun_slot_recent_avg, get_program_slot_recent_avg 조회 결과)이
-    // 있으면 오늘 재방 시청률과의 등락률을 그대로 계산해 붙인다 — Dashboard.tsx의
-    // computeRecentComparison과 같은 단순 등락률 계산(새 지표 아님), 표본이 없으면(신규 슬롯 등)
-    // 문구 자체를 생략한다(report-omit-unavailable-sections 규칙).
-    const verdictPrefix = verdict ? `${CHANNEL_NAME_BY_CODE[rerunChannelCode] ?? rerunChannelCode} ${label} ${verdict.label}. ` : "";
-    const pct = d.retention_pct !== null ? `본방 대비 유지율 ${d.retention_pct.toFixed(1)}%` : "유지율 정보 없음";
-    const slotAvg = d.rerun_slot_recent_avg;
-    let trendClause = "";
-    if (
-      slotAvg?.avg_rating !== null &&
-      slotAvg?.avg_rating !== undefined &&
-      slotAvg.avg_rating > 0 &&
-      slotAvg.sample_count > 0 &&
-      d.rerun_rating !== null &&
-      d.rerun_rating !== undefined
-    ) {
-      const deltaPct = ((d.rerun_rating - slotAvg.avg_rating) / slotAvg.avg_rating) * 100;
-      const arrow = deltaPct >= 0 ? "▲" : "▼";
-      trendClause = `, 4주 평균(${formatRating(slotAvg.avg_rating)}%) 대비 ${arrow}${Math.abs(deltaPct).toFixed(1)}%`;
-    }
-    return `${verdictPrefix}'${d.featured_display_name ?? d.rerun_program_name ?? d.matched_program_name}' ${label} 수2049 ${formatRating(d.rerun_rating ?? null)}% (${pct}${trendClause})`;
+    const delta = vsSlotAvgPct(d);
+    const notes = [
+      d.retention_pct !== null ? mainRatioText(d.retention_pct) : null,
+      delta !== null ? `4주 평균(${formatRating(d.rerun_slot_recent_avg!.avg_rating)}%) 대비 ${delta >= 0 ? "▲" : "▼"}${Math.abs(delta).toFixed(1)}%` : null,
+    ].filter(Boolean);
+    return `'${d.featured_display_name ?? d.rerun_program_name ?? d.matched_program_name}' ${label} 수2049 ${formatRating(d.rerun_rating ?? null)}%${notes.length ? ` (${notes.join(", ")})` : ""}`;
   });
   return `${parts.join(", ")}.`;
 }
 
-// 사용자 지시(2026-09-30): "원인 및 인사이트 영역 수정안... '편성 효율 및 시청자 흡수율이
-// 떨어진 것으로 분석됨.'처럼 정확하게. 본방 직후 타깃 유입 한계가 확인됨 → 직재방 편성
-// 시간대 재검토 및 타깃 유입 강화를 위한 전략적 편성 변화를 적어줘." — retention_pct 구간에
-// 맞춰 원인·전략 문장을 함께 만든다. buildRerunHighlightSentence와 같은 판정 기준을 쓴다.
+// 채널 심층 "원인 및 인사이트"·액션에 쓰는 재방 문장(사용자 지시 2026-09-30, 문구 기준 2026-12-23).
+// 확인되는 사실(본방 대비 비율, 같은 자리 4주 평균 대비)만 적고, 점검할 일은 4주 평균보다 낮을 때만 제시한다.
 export function buildRerunCauseAndStrategy(
   enaDaily: EnaOriginalHighlightItem[],
   rerunChannelCode: string
-): { cause: string; strategy: string } | null {
+): { cause: string; strategy: string | null } | null {
   const items = enaDaily.filter(
     (d) => d.rerun_channel_code === rerunChannelCode && d.retention_pct !== null && d.retention_pct !== undefined
   );
   if (items.length === 0) return null;
-  // 여러 건이면 가장 낮은 유지율(가장 심각한 사례) 기준으로 원인·전략을 제시한다.
+  // 여러 건이면 본방 대비 비율이 가장 낮은 재방 기준
   const worst = items.reduce((a, b) => ((b.retention_pct ?? 100) < (a.retention_pct ?? 100) ? b : a));
-  const verdict = rerunVerdict(worst.retention_pct);
-  if (verdict?.tone === "bad") {
-    return {
-      cause: "편성 효율 및 시청자 흡수율이 떨어진 것으로 분석됨.",
-      strategy: "본방 직후 타깃 유입 한계가 확인됨 → 직재방 편성 시간대 재검토 및 타깃 유입 강화를 위한 전략적 편성 변화가 필요함.",
-    };
-  }
-  if (verdict?.tone === "warn") {
-    return {
-      cause: "본방 대비 시청자 흡수율은 유지되나 개선 여지가 있는 것으로 분석됨.",
-      strategy: "직재방 편성 시간대·프로모션 노출을 점검해 유지율을 끌어올릴 여지가 있음.",
-    };
-  }
-  return {
-    cause: "본방 시청자가 직재방까지 안정적으로 이어진 것으로 분석됨.",
-    strategy: "현재 직재방 편성 시간대·구조를 유지하는 것이 바람직함.",
-  };
+  const label = worst.rerun_type ?? "직재방";
+  const name = worst.featured_display_name ?? worst.rerun_program_name ?? worst.matched_program_name;
+  const delta = vsSlotAvgPct(worst);
+  const pct = worst.retention_pct as number;
+  const cause = `'${name}' ${label} 시청률은 ${Math.abs(pct - 100) < 0.5 ? "본방과 동일함" : `본방 시청률의 ${pct.toFixed(1)}% 수준임`}${delta !== null ? `(같은 요일·시간대 4주 평균 대비 ${delta >= 0 ? "▲" : "▼"}${Math.abs(delta).toFixed(1)}%)` : ""}.`;
+  return { cause, strategy: delta !== null && delta <= -15 ? `${label} 시청률이 같은 요일·시간대 4주 평균보다 ${Math.abs(delta).toFixed(0)}% 낮음 — 재방 편성 시각과 해당 시간대 경쟁 편성 확인.` : null };
 }

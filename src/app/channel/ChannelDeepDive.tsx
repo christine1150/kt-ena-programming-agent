@@ -688,7 +688,7 @@ interface ChannelData {
   // 규칙기반 폴백용(LLM 성공 시엔 briefingLlm이 이미 이 값을 반영해 우선 사용됨).
   rerunLeadSentence: string | null;
   // 사용자 지시(2026-09-30): 직재방 유지율 판정에 따른 원인·전략 문구(ENA가 아닌 채널만).
-  rerunCauseAndStrategy: { cause: string; strategy: string } | null;
+  rerunCauseAndStrategy: { cause: string; strategy: string | null } | null;
   // 사용자 지시(2026-08-25): 오늘의 브리핑 상단 키워드 1~3위 나열용(단일 일자 조회일 때만 채워짐).
   top3Programs: { canonical_name: string; rating: number; start_time: string }[];
   // 사용자 지시(2026-09-02): 스코어 카드의 WEAK PROGRAMS가 당일 내용을 반영하도록 — top3Programs와
@@ -1209,15 +1209,15 @@ function buildDemographicHighlightsParagraph(rows: DemographicHighlightRow[]): s
   const sentences: string[] = [];
   if (riser) {
     const demo = shortDemoLabel(riser.demographic_label);
-    let text = `'${riser.program_name}'(${fmtTime(riser.program_start_time)}) ${demo}${josaIga(demo)} ${METRIC_LABEL[riser.metric]} ${fmtMetricValue(riser.metric, riser.today_value)}로, 같은 시간대 최근 8주 평균(${fmtMetricValue(riser.metric, riser.baseline_avg)})보다 ${riser.delta_pct!.toFixed(0)}% 높게 나타나 이 연령대의 몰입도가 눈에 띄게 높았습니다.`;
+    let text = `'${riser.program_name}'(${fmtTime(riser.program_start_time)}) ${demo}${josaIga(demo)} ${METRIC_LABEL[riser.metric]} ${fmtMetricValue(riser.metric, riser.today_value)}로, 같은 시간대 최근 8주 평균(${fmtMetricValue(riser.metric, riser.baseline_avg)})보다 ${riser.delta_pct!.toFixed(0)}% 높게 나타났습니다.`;
     // 같은 조합에 reach·time_spent_share가 둘 다 있으면(둘 다 실측치) "도달 대비 체류시간" 인사이트를 덧붙인다.
     const sameCombo = grouped.filter((r) => r.program_name === riser.program_name && r.program_start_time === riser.program_start_time && r.demographic_label === riser.demographic_label);
     const reachRow = sameCombo.find((r) => r.metric === "reach");
     const tsShareRow = sameCombo.find((r) => r.metric === "time_spent_share");
     if (riser.metric === "time_spent_share" && reachRow && reachRow.delta_pct !== null && reachRow.delta_pct < riser.delta_pct! - 20) {
-      text += ` 도달률(${reachRow.delta_pct >= 0 ? "▲" : "▼"} ${Math.abs(reachRow.delta_pct).toFixed(0)}%)보다 시청시간 비율 증가폭이 더 커, 실제로 본 사람들의 집중도가 강했던 것으로 보입니다.`;
+      text += ` 도달률(${reachRow.delta_pct >= 0 ? "▲" : "▼"} ${Math.abs(reachRow.delta_pct).toFixed(0)}%)보다 시청시간 비율의 증가 폭이 더 큽니다.`;
     } else if (riser.metric !== "time_spent_share" && tsShareRow && tsShareRow.delta_pct !== null && tsShareRow.delta_pct >= 20) {
-      text += ` 시청시간 비율도 최근 8주 평균 대비 ${tsShareRow.delta_pct >= 0 ? "▲" : "▼"} ${Math.abs(tsShareRow.delta_pct).toFixed(0)}%로 함께 높아, 단순 시청을 넘어 집중해서 본 것으로 보입니다.`;
+      text += ` 시청시간 비율도 최근 8주 평균 대비 ${tsShareRow.delta_pct >= 0 ? "▲" : "▼"} ${Math.abs(tsShareRow.delta_pct).toFixed(0)}%로 함께 높게 나타났습니다.`;
     }
     sentences.push(text);
   }
@@ -1306,8 +1306,8 @@ function buildBriefingReport(
     const enaLeadSentence = data.enaOriginalDaily.length > 0 ? buildEnaOriginalHighlightSentence(data.enaOriginalDaily, fmtR) : data.rerunLeadSentence;
     if (enaLeadSentence) pushDriver(1, enaLeadSentence);
     // 사용자 지시(2026-09-30): 직재방 유지율 판정에 따른 원인 문구 — 재방 성적 근거 바로
-    // 다음 줄에 붙여, "무엇이 일어났나(위 문장) → 왜(이 문장)"로 이어지게 한다.
-    if (data.rerunCauseAndStrategy) pushDriver(1.5, data.rerunCauseAndStrategy.cause);
+    // 다음 줄에 붙인다. 위 문장이 같은 값(본방 대비 비율·4주 평균 대비)을 이미 말하면 되풀이하지 않는다(2026-12-23).
+    if (data.rerunCauseAndStrategy && !enaLeadSentence) pushDriver(1.5, data.rerunCauseAndStrategy.cause);
 
     const baselineLabelText = sdowLabel ?? "최근 12주 평균";
     // 헤드라인 — 그날의 결론 한 줄. 등락 방향과 폭을 판정어로 바꿔 "무슨 날이었나"에 답한다.
@@ -1594,12 +1594,12 @@ function buildBriefingReport(
       if (shareHeld) {
         items.push("시청률은 빠졌지만 점유율은 유지 — 시장 전체 위축 가능성, 자사 요인만으로 판단하지 말 것");
       } else if (items.length < 2 && peakOutsidePrime && s.today_peak_hour !== null) {
-        items.push(`피크가 프라임 밖 ${String(s.today_peak_hour).padStart(2, "0")}시에 형성 — 프라임 편성 경쟁력과 유입 동선 점검 필요`);
+        items.push(`피크가 프라임 밖 ${String(s.today_peak_hour).padStart(2, "0")}시에 형성 — 프라임 시간대 편성과 동시간대 경쟁 편성 점검 필요`);
       }
 
       // 사용자 지시(2026-09-30): 직재방 유지율이 낮은 날은 그 전략 제안을 시사점 맨 앞에 둔다
       // (채널 전체 시사점보다 오늘 브리핑 첫 줄과 바로 이어지는 내용이라 우선순위가 높음).
-      if (data.rerunCauseAndStrategy) items.unshift(data.rerunCauseAndStrategy.strategy);
+      if (data.rerunCauseAndStrategy?.strategy) items.unshift(data.rerunCauseAndStrategy.strategy);
       view.implications = items.slice(0, 2);
       // 시사점 첫 줄이 하락 주범을 이미 (더 자세히) 말하면 같은 내용의 근거 항목은 뺀다 —
       // 근거와 시사점이 나란히 같은 문장을 반복하지 않도록(사용자 지시 2026-09-23: 간결하게).

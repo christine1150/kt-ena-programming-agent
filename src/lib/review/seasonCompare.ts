@@ -93,6 +93,8 @@ export interface SeasonCompareResult {
   notable: boolean;
   /** 상자 제목(없으면 '지난 시즌 대비') */
   title?: string;
+  /** 이번 시즌이 끝까지 방영됐을 때만 — 지난 시즌 대비 비율(%). 종영 핵심 요약이 쓴다 */
+  finaleRatios?: { label: string; p2049Pct: number | null; householdPct: number | null; finaleP2049Pct: number | null; finaleHouseholdPct: number | null };
 }
 
 const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
@@ -193,5 +195,19 @@ export function buildSeasonCompare(ref: SeasonReference, channelCode: string, cu
   const lines = [`<${ref.prevLabel}>(${periodText(ref.aired)}, 총 ${ref.episodes}회)과 비교하면, ${verdict}`, ...metrics.map((m) => `* ${m.bullet}`)];
   const flags = metrics.flatMap((m) => m.flags);
   if (flags.length > 0) lines.push(`${flags.map((x) => `▲ ${x}`).join(" · ")}.`);
-  return { lines, notable: flags.length > 0 };
+  return { lines, notable: flags.length > 0, ...(k === ref.episodes ? { finaleRatios: finaleRatiosOf(ref, cur) } : {}) };
+}
+
+/** 전체 평균끼리, 최종회끼리의 비율(%) — 같은 회차 수를 다 방영했을 때만 부른다 */
+function finaleRatiosOf(ref: SeasonReference, cur: SeasonCurrent): NonNullable<SeasonCompareResult["finaleRatios"]> {
+  const ratio = (a: number | null | undefined, b: number | null | undefined) => (a === null || a === undefined || !b ? null : (a / b) * 100);
+  const last = (xs: number[]) => (xs.length === ref.episodes ? xs[xs.length - 1] : null);
+  const full = (xs: number[]) => (xs.length === ref.episodes ? mean(xs) : null);
+  return {
+    label: ref.prevShort,
+    p2049Pct: ratio(full(cur.p2049), ref.p2049.avg),
+    householdPct: ratio(full(cur.household), ref.household?.avg),
+    finaleP2049Pct: ratio(last(cur.p2049), ref.p2049.byEpisode?.[ref.episodes]),
+    finaleHouseholdPct: ratio(last(cur.household), ref.household?.byEpisode?.[ref.episodes]),
+  };
 }

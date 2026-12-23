@@ -66,6 +66,8 @@
     "test:weak-verdict": "tsx scripts/test-weak-verdict.ts",
     "test:rank-slide": "tsx scripts/test-rank-slide.ts",
     "test:weekly-review": "tsx scripts/test-weekly-review-narrative.ts",
+    "test:performance-summary": "tsx scripts/test-performance-summary.ts",
+    "test:strategy-review": "tsx scripts/test-strategy-review.ts",
     "test:cron-auth": "tsx scripts/test-cron-auth.ts",
     "check:client-boundary": "node scripts/check-client-boundary.mjs",
     "test:page-timing": "tsx scripts/test-page-timing.ts",

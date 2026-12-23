@@ -3,6 +3,7 @@
 // - 경쟁 드라마: competitor_program_ratings(우리 채널 경쟁 시트, 개인2049) 중 프로그램명 패턴·<본> 표기·40분 이상 행
 // 실패하면 null을 돌려 리뷰 카드에서 이 묶음만 빠진다(나머지 리뷰에는 영향 없음).
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { normalizeProgramCanonicalName } from "@/lib/programNameMatch";
 import { buildStrategyReview, toMinutes, type OurEpisodePoint, type RivalPoint, type StrategyReviewOutput, type StrategyReviewPlan } from "./strategyReviewPlans";
 
 const T2049 = "수도권 2049";
@@ -125,7 +126,19 @@ export async function loadStrategyReview(supabase: SupabaseClient, plan: Strateg
             for (const m of (more ?? []) as CompRow[]) {
               if (durationMin(m.start_time, m.end_time) < MIN_PROGRAM_MINUTES) continue;
               const pt = points.find((p) => p.date === m.broadcast_date);
-              if (pt) pt.extra = [...(pt.extra ?? []), { start: m.start_time, end: m.end_time, rating: m.rating }];
+              if (pt && !(pt.extra ?? []).some((e) => e.start === m.start_time)) pt.extra = [...(pt.extra ?? []), { start: m.start_time, end: m.end_time, rating: m.rating }];
+            }
+            // 경쟁작 가구 시청률(유료방송가구) — 같은 시각에 시작한 행만 붙인다
+            const { data: hh } = await supabase
+              .from("competitor_program_target_ratings")
+              .select("broadcast_date, start_time, rating")
+              .eq("competitor_name", rv.competitorName)
+              .eq("target_label", "유료방송가구")
+              .in("broadcast_date", points.map((p) => p.date))
+              .or(rv.programPatterns.map((p) => `program_name.ilike.%${p}%`).join(","));
+            for (const r of (hh ?? []) as { broadcast_date: string; start_time: string; rating: number | null }[]) {
+              const pt = points.find((p) => p.date === r.broadcast_date && p.start === r.start_time);
+              if (pt) pt.household = r.rating;
             }
           }
           return [rv.key, points] as const;
@@ -154,7 +167,23 @@ export async function loadStrategyReview(supabase: SupabaseClient, plan: Strateg
       rivalChannelSlot.push({ date: r.broadcast_date, programName: r.program_name.replace(/<본>|<재>/g, ""), start: r.start_time, end: r.end_time, rating: r.rating, share: r.share });
     }
 
-    return buildStrategyReview({ plan, asOfDate, ours, predecessor, rivals: Object.fromEntries(rivalEntries), rivalChannelSlot });
+    // 분당 시청률이 있는 본방 날짜 — 방송 초반 이탈을 볼 수 있는지 문장으로 밝히는 데만 쓴다(PD 리포트의 분당 값 + 따로 받은 분당 자료의 우리 채널 행)
+    const dates = ours.map((o) => o.date);
+    const names = new Set(plan.programNames.map((n) => normalizeProgramCanonicalName(n)));
+    const [{ data: manual }, { data: minute }] = await Promise.all([
+      supabase.from("program_manual_reports").select("broadcast_date, canonical_name_normalized, minute_ratings").eq("channel_id", channelId).in("broadcast_date", dates),
+      supabase.from("program_minute_ratings").select("broadcast_date").in("broadcast_date", dates).ilike("channel_name", plan.channelCode).eq("minute_of_day", 22 * 60 + 10),
+    ]);
+    const minuteDataDates = [
+      ...new Set([
+        ...((manual ?? []) as { broadcast_date: string; canonical_name_normalized: string; minute_ratings: unknown }[])
+          .filter((m) => names.has(m.canonical_name_normalized) && Array.isArray(m.minute_ratings) && m.minute_ratings.length >= 10)
+          .map((m) => m.broadcast_date),
+        ...((minute ?? []) as { broadcast_date: string }[]).map((m) => m.broadcast_date),
+      ]),
+    ].sort();
+
+    return buildStrategyReview({ plan, asOfDate, ours, predecessor, rivals: Object.fromEntries(rivalEntries), rivalChannelSlot, minuteDataDates });
   } catch (e) {
     console.error("[strategy-review]", plan.id, e instanceof Error ? e.message : e);
     return null;

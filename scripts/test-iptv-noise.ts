@@ -51,7 +51,7 @@ check("구간 없음(가구 0.05~0.15 미등록) → null", episodeChangeNoise(-
 check("값·표·타깃 없으면 null", episodeChangeNoise(null, 0.2, table, "household") === null && episodeChangeNoise(-30, 0.2, null, "household") === null && episodeChangeNoise(-30, 0.2, table, null) === null);
 
 const d = describeEpisodeNoise(episodeChangeNoise(-30, 0.2, table, "household"));
-check("안이면 배지·근거 문구(보조 자료·범위)", d?.badge === "회차 변동 범위 안" && d.title.includes("보조 자료") && d.title.includes("▼42%"), d?.title);
+check("안이면 배지·근거 문구(보조 자료·범위)", d?.badge === "1회 등락 · 추세 판단 유보" && d.title.includes("보조 자료") && d.title.includes("▼42%"), d?.title);
 check("밖이면 표시 없음", describeEpisodeNoise(episodeChangeNoise(-50, 0.2, table, "household")) === null);
 const d2 = describeEpisodeNoise(episodeChangeNoise(-80, 0.02, table, "p2049"));
 check("폭 2 구간 문구", !!d2 && d2.title.includes("판단하기 어려운"), d2?.title);

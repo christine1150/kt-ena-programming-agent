@@ -11,6 +11,7 @@
 // "절대 숫자를 새로 계산하지 마라, 아래 준 값만 인용해라" 명시). API 키가 없거나 호출이
 // 실패하면 null을 돌려주고, 호출부(page1/route.ts)가 기존 규칙 기반 카니발라이제이션 문구로
 // 조용히 대체한다(LLM 장애가 서비스를 막지 않는다는 llmClassifier.ts와 동일한 원칙).
+import { guardForInput } from "./insight/guardInput";
 import { enforceDecimalPrecision } from "./ratingRounding";
 
 const OPENAI_MODEL = "gpt-4o-mini";
@@ -30,35 +31,46 @@ export interface OriginalInsightInput {
   householdChangeWithinNoise?: boolean | null;
   matchedHouseholdRating: number | null;
   householdRatingChangePct: number | null;
-  achievementPct: number | null;
+  /** 채널의 핵심 타깃 이름과 그 채널의 당일 목표 달성률 — 프로그램 목표가 아니다 */
+  channelTargetLabel: string | null;
+  channelDailyAchievementPct: number | null;
   matchedReach: number | null;
   targetRank: number | null;
   householdRank: number | null;
   beatenBy: { competitor_name: string; competitor_program_name: string; competitor_rating: number | null }[];
   preRerunRating: number | null;
   selfRerunRating: number | null;
-  selfRerunUpliftPct: number | null; // (self_rerun / matched - 1) * 100, 이미 계산된 값
+  selfRerunUpliftPct: number | null; // 본방 시청률 대비 자체 재방 시청률 비율(%), 이미 계산된 값
   rerunChannelName: string | null;
   rerunRating: number | null;
   retentionPct: number | null;
   ageBreakdownTop3: { label: string; rating: number }[] | null;
   prevDramaName: string | null;
   prevDramaChangePct: number | null;
-  // 카니발라이제이션 규칙 판정 결과(기존 로직 그대로) — "가급적 적게 언급"이므로 힌트로만 준다.
-  cannibalizationSuspected: boolean;
 }
 
+// 사용자 지시(2026-12-23): 핵심 요약은 규칙 기반(review/performanceSummary.ts)이 맡고, 이 문장은 "인사이트 전문"의 보조 설명이다.
+// 채널 핵심 타깃 우선, 간결한 보고서체, 근거 없는 유입·유지·원인 서술 금지.
 function buildSystemPrompt(): string {
   return [
-    "너는 KT ENA 편성 PD를 위한 시청률 분석 코멘트 작성기다.",
-    "사용자가 실제로 작성한 PD 리포트 톤(예: '전회 대비 타깃 및 가구시청률, 점유율 증가 반면 도달율 소폭 감소, 동시간대 타깃 7위 및 가구 11위(모두 상승)')을 참고해, 데이터 기반의 명확하고 객관적인 방송 편성 전문가 톤으로 1~2문장의 편성 인사이트를 작성해라.",
-    "절대 규칙: 아래 JSON으로 주어진 값 외의 숫자를 스스로 계산하거나 추정하지 마라. 준 값을 그대로 인용만 해라. 원인을 단정하지 말고(예: 'A 때문에 B가 하락했다' 금지) '동시에 관찰됨/~로 보임/~일 가능성' 같은 헤지 표현을 써라.",
-    "본방·리드인·직후재방·목표 달성률 각각의 원 수치는 이미 화면 다른 곳(핵심 요약 4개 불렛)에 나와 있으니 그대로 반복하지 말고, 그 신호들을 엮은 '패턴 해석'과 '편성 시사점'에 집중해라(예: 가구 대비 타깃 성과 괴리, 경쟁 구도 속 상대적 위치, 연령대 구성이 시사하는 것, 리드인/재방 흐름이 시사하는 것 등 — 실제로 데이터에 나타난 패턴만).",
-    "카니발라이제이션(같은 채널의 자체 재방이 타 채널 재방 유입을 잠식하는 것)은 데이터가 뚜렷이 그 패턴을 보일 때만 아주 짧게라도 언급 가능하되, 그것이 유일한 소재가 되지 않게 하고 가능하면 다른 신호를 우선해라 — cannibalizationSuspected가 false면 언급하지 마라.",
-    "priorChangeWithinNoise(타깃)·householdChangeWithinNoise(가구)가 true이면 그 전회 대비 등락은 이 채널 닐슨 회차 간 흔들림 범위 안이다 — '상승/하락했다'로 성과 변화를 단정하지 말고 '회차 변동 범위 안'으로만 짧게 다루거나 언급하지 마라.",
-    "출력은 반드시 JSON 스키마를 따르고, insight가 빈 문자열이면 '의미 있게 종합할 신호가 부족하다'는 뜻이다 — 억지로 만들지 마라.",
+    "너는 KT ENA 편성 PD를 위한 시청률 분석 보조 문장 작성기다.",
+    "문체: 결론부터 쓰는 간결한 한국어 보고서체. 문장은 '~함', '~임', '~에 그침', '~를 기록함'으로 끝낸다. '~했습니다', '~로 보인다', '~로 판단된다', 번역투는 쓰지 마라. 1~2문장.",
+    "우선순위: channelTargetLabel(채널 핵심 타깃)의 시청률과 동시간대 순위를 가구보다 먼저 쓴다. 가구 순위가 높고 핵심 타깃 순위가 낮으면 둘을 분명히 나눠 쓴다(예: '가구는 동시간대 1위이나, 핵심 타깃은 3위에 그침').",
+    "절대 규칙: 아래 JSON으로 주어진 값 외의 숫자를 계산하거나 추정하지 마라. 준 값을 그대로 인용만 해라. 순위·재방·리드인·연령 값을 하락이나 상승의 원인으로 쓰지 마라.",
+    "재방·리드인 값은 본방 시청률과의 수치 비교로만 쓴다(예: '본방 시청률의 31.9% 수준을 기록함'). 유입, 유지율, 흡수, 견인, 재시청 효과라고 쓰지 마라.",
+    "연령별 값은 '시청률'이다. '비중'이나 '구성비'라고 쓰지 마라.",
+    "channelDailyAchievementPct는 채널의 당일 목표 달성률이다. 프로그램 목표나 누적 달성률로 쓰지 마라.",
+    "priorChangeWithinNoise·householdChangeWithinNoise가 true이면 한 회 등락만으로 추세를 말하기 어렵다는 뜻일 뿐, 안정적이거나 양호하다는 뜻이 아니다. '안정', '변동 범위 안'이라고 쓰지 마라.",
+    "'괴리', '양상', '재편성이 필요', '차별화가 필요', '전략이 필요' 같은 추상적 표현과 일반론은 쓰지 마라.",
+    "출력은 반드시 JSON 스키마를 따르고, 이미 보이는 수치를 되풀이하는 것 말고 덧붙일 사실이 없으면 insight를 빈 문자열로 반환해라.",
   ].join("\n");
 }
+
+/** 프롬프트를 어기고 나온 표현은 싣지 않는다(사용자 지시 2026-12-23) */
+/** 받은 문장이 규칙에 걸려 쓰지 않는다는 표시 — 생성 실패(null)와 달리 캐시에 저장해, 화면을 열 때마다 OpenAI를 다시 부르지 않게 한다 */
+export const INSIGHT_REJECTED = "-";
+
+export const BANNED_INSIGHT_PHRASES = /견인|유입|유지율|흡수|괴리|양상|안정적|안정성|변동 범위|비중|구성비|재편성|차별화|판단된다|보인다|보임|필요할 것/;
 
 export async function buildOriginalProgrammingInsightViaLlm(input: OriginalInsightInput): Promise<string | null> {
   const apiKey = process.env.OPENAI_API_KEY;
@@ -105,7 +117,13 @@ export async function buildOriginalProgrammingInsightViaLlm(input: OriginalInsig
     if (!insight || insight.length === 0) return null;
     // 사용자 지시(2026-09-02): 입력값을 반올림해 넘겨도 LLM이 실수로 다른 정밀도를 쓸 가능성
     // 자체를 막는 마지막 방어선(강력한 규칙 적용) — skyUHD만 5자리, 그 외는 3자리.
-    return enforceDecimalPrecision(insight, input.channelCode === "SKYUHD" ? 5 : 3);
+    const precise = enforceDecimalPrecision(insight, input.channelCode === "SKYUHD" ? 5 : 3);
+    if (BANNED_INSIGHT_PHRASES.test(precise)) return INSIGHT_REJECTED;
+    // 무엇이 본방의 몇 %인지 주어(재방)가 빠진 문장도 버린다
+    if (/본방 시청률의/.test(precise) && !/재방/.test(precise)) return INSIGHT_REJECTED;
+    // 순위만 되풀이한 문장은 핵심 요약과 같은 말이라 싣지 않는다
+    if (!/%/.test(precise)) return INSIGHT_REJECTED;
+    return guardForInput(precise, input, { label: "original_insight" });
   } catch {
     return null;
   }
