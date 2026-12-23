@@ -123,6 +123,11 @@ export interface LoadOptions {
   fitLookup?: FitLookup;
   /** programs 전체 목록 캐시(운영에서 요청마다 다시 읽지 않도록) */
   programsLoader?: () => Promise<{ id: string; channel_id: string; canonical_name: string }[]>;
+  /**
+   * 채널 행의 방영 값(회차·평균·점유율·일별·채널 평균 대비)만 필요할 때 — 경쟁채널·오리지널 비교·시간대(슬롯) 비교·분석을 읽지 않는다(2026-12-23, 홈 파일럿 비교가 이 조회들 때문에 16초 이상 걸림).
+   * 이때 slot·fit·analysis·assessment는 null, monthly·competitors·simulcast·originalCompare는 비어 있다. 나머지 값은 전체 조회와 같다.
+   */
+  valuesOnly?: boolean;
 }
 
 async function fetchAll<T>(build: (from: number, to: number) => PromiseLike<{ data: unknown; error: { message: string } | null }>, label: string): Promise<T[]> {
@@ -944,6 +949,32 @@ export async function loadProgramPerformanceWith(db: PerfDb, query: PerformanceQ
       }
     const vsChannel = ratioOf(fStat.avg, channelDaily.mean, chTargetId ? "채널 하루 시청률 자료 없음" : `채널 하루 시청률 타깃('${channelLabel}') 없음`);
 
+    // 방영 값만 필요한 조회는 여기서 끝낸다(아래는 1년치 채널 방영을 읽는 시간대 비교·분석)
+    if (opts.valuesOnly) {
+      const share = shareStat(filtered);
+      rows.push({
+        ...base,
+        status: "OBSERVED",
+        statusNote: filtered.length === 0 ? "선택한 본재 조건의 방영이 없습니다." : "",
+        airings: fStat.airings,
+        days: fStat.days,
+        episodes: episodes.size,
+        firstRun: first,
+        rerun,
+        unknownRun: unknown,
+        programAvg: fStat.avg,
+        observedFrom,
+        observedTo,
+        channelDaily,
+        vsChannel,
+        sampleState: sampleStateOf(fStat.days),
+        daily: dailySeries(filtered, dayList, channelLabel),
+        shareAvg: share.avg,
+        shareAirings: share.airings,
+      });
+      return done();
+    }
+
     // 동슬롯 대비 — 비교 창 = 이 채널에서 작품이 관측된 첫~마지막 방송일(본재 전환에도 같은 창, 수축 배율·기존 값 그대로)
     // 편성 비교(시간대별 단순 평균)의 비교군은 조회 기간과 무관하게 "올해 1월 1일 ~ 최신 자료일"(최소 12주)의 같은 채널·타깃 다른 프로그램 — 4주 조회에서 비교 방송이 모자라 —만 나오던 문제(사용자 지시 2026-10-23)
     const yearStart = `${to.slice(0, 4)}-01-01`;
@@ -1147,10 +1178,10 @@ export async function loadProgramPerformanceWith(db: PerfDb, query: PerformanceQ
   }
   // 경쟁 채널 조회도 자사 채널 조회와 함께 시작한다
   // 오리지널 비교(방영 시작 이후 본방, 조회 기간과 무관) — 실패해도 화면 전체를 막지 않는다
-  const originalP = loadOriginalCompare(db, { cls: classification.cls, workIds, dataFrom: dbFirst, channels }).catch(() => null);
+  const originalP = opts.valuesOnly ? Promise.resolve(null) : loadOriginalCompare(db, { cls: classification.cls, workIds, dataFrom: dbFirst, channels }).catch(() => null);
   let resolveOwnAirs!: (v: OwnAir[]) => void;
   const ownAirsP = new Promise<OwnAir[]>((res) => (resolveOwnAirs = res));
-  const competitorsP = loadCompetitorRows(db, work.memberKeys, new Set(channels.map((c) => normalizeProgramKey(c.name))), from, to, query.airing, workPrograms.map((p) => p.canonical_name ?? ""), query.from == null && presetDays === null && ytdFrom === null, ownAirsP);
+  const competitorsP: Promise<CompetitorRow[]> = opts.valuesOnly ? Promise.resolve([]) : loadCompetitorRows(db, work.memberKeys, new Set(channels.map((c) => normalizeProgramKey(c.name))), from, to, query.airing, workPrograms.map((p) => p.canonical_name ?? ""), query.from == null && presetDays === null && ytdFrom === null, ownAirsP);
   const buckets = await Promise.all(jobs.map((j) => j()));
   resolveOwnAirs(buckets.flatMap((b) => b.ownAirs));
   // 본방 여부·회차 보완 건수 — 기본 화면 배너(notes)가 아니라 별도 필드로 남겨 방송 기록 접힘 안에서만 보여 준다(개편 2026-10-23, 이력은 그대로)

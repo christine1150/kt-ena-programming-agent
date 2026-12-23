@@ -1,7 +1,7 @@
 // 파일럿 → 정규 시즌 비교(사용자 지시 2026-12-21): <니돈내산> 파일럿 1~4회(2026-09-27~10-18)와 정규 시즌(12-20~)의 회차별 값·평균을
 // 견주고, 그날 채널 평균 대비와 ENA Play·ENA Drama 결과까지 한 번에 적는다. 계산만(프로그램 성과 엔진의 값을 그대로 읽음, LLM 없음).
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { loadProgramPerformanceWith } from "@/lib/programPerformance/sourceCore";
+import { loadAllPrograms, loadProgramPerformanceWith, type PerfDb } from "@/lib/programPerformance/sourceCore";
 import { normalizeProgramCanonicalName } from "@/lib/programNameMatch";
 import { formatRatingValue } from "@/lib/ui/metricFormat";
 import type { PerformanceResult, ChannelRow } from "@/lib/programPerformance/types";
@@ -35,8 +35,14 @@ export async function loadPilotCompare(db: SupabaseClient, channelCode: string, 
   const cfg = CONFIGS.find((c) => c.originChannel === channelCode && n === normalizeProgramCanonicalName(c.baseName));
   if (!cfg) return null;
   try {
-    const q = (groupKey: string, airing: "first" | "all") => loadProgramPerformanceWith(db as never, { groupKey, preset: "all", to: asOfDate, targetMode: "both", airing } as never);
-    const [pFirst, rFirst, pAll, rAll] = await Promise.all([q(cfg.pilotGroup, "first"), q(cfg.regularGroup, "first"), q(cfg.pilotGroup, "all"), q(cfg.regularGroup, "all")]);
+    // 아래에서 쓰는 채널의 방영 값만 읽는다(2026-12-23): 본방은 원 채널·ENA Play, 전체 방영은 ENA Drama. 경쟁채널·시간대 비교는 쓰지 않으므로 읽지 않고, 프로그램 목록은 한 번만 읽어 네 조회가 함께 쓴다
+    const perfDb = db as unknown as PerfDb;
+    const programs = loadAllPrograms(perfDb);
+    programs.catch(() => {}); // 실패는 아래 조회가 받아 처리한다(기다리는 곳이 없을 때 서버 오류로 번지지 않게)
+    const q = (groupKey: string, airing: "first" | "all", channels: string[]) =>
+      loadProgramPerformanceWith(perfDb, { groupKey, channels, from: null, to: asOfDate, airing, targetMode: "both" }, { valuesOnly: true, programsLoader: () => programs });
+    const firstChannels = [cfg.originChannel, "ENA_PLAY"];
+    const [pFirst, rFirst, pAll, rAll] = await Promise.all([q(cfg.pilotGroup, "first", firstChannels), q(cfg.regularGroup, "first", firstChannels), q(cfg.pilotGroup, "all", ["ENA_DRAMA"]), q(cfg.regularGroup, "all", ["ENA_DRAMA"])]);
     const f = (v: number | null | undefined, code: string) => formatRatingValue(v ?? null, code, { unit: true });
     const x = (v: number | null) => (v === null ? "-" : `${v.toFixed(2)}배`);
     const lines: string[] = [];
@@ -88,7 +94,9 @@ export async function loadPilotCompare(db: SupabaseClient, channelCode: string, 
     }
     if (!lines.length) return null;
     return { title: `${cfg.pilotLabel} → ${cfg.regularLabel} 시즌 비교`, lines, notable };
-  } catch {
+  } catch (e) {
+    // 조회 실패 때 비교 상자가 이유 없이 사라지지 않게 서버 기록에 남긴다(리뷰의 다른 부분에는 영향 없음)
+    console.error("[pilotCompare] 파일럿·정규 비교 조회 실패", e instanceof Error ? e.message : e);
     return null;
   }
 }
