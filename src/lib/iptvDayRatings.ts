@@ -22,6 +22,19 @@ export const IPTV_DAY_CHANNELS: Record<string, { tvIndexName: string; kind: "hou
   ONCE: { tvIndexName: "ONCE", kind: "household", head: "IPTV 셋톱 가구" },
 };
 
+/** 시청률 표 전용: 채널 기본 단위(2049/가구) 행이 그날 아직 없으면 다른 단위 행으로 대신 보여 준다 — 머리글도 그 단위로 바꾼다
+ *  (2026-12-24 사용자 요청 "ENA도 IPTV 나오게": 12/23 ENA는 가구 행만 적재되고 2049는 12/22까지라 열이 통째로 숨었다) */
+export async function loadIptvDayRowsWithFallback(channelCode: string, date: string): Promise<{ rows: IptvDayRow[]; head: string | null }> {
+  const cfg = IPTV_DAY_CHANNELS[channelCode];
+  if (!cfg) return { rows: [], head: null };
+  const rows = await loadIptvDayRows(channelCode, date);
+  if (rows.length > 0 || channelCode === "SKYUHD") return { rows, head: cfg.head };
+  const alt = cfg.kind === "p2049" ? "household" : "p2049";
+  const { data: tv } = await supabase.from("iptv_tvindex_airings").select("start_minute, end_minute, rating").eq("channel_name", cfg.tvIndexName).eq("target_kind", alt).eq("broadcast_date", date);
+  const altRows = ((tv ?? []) as { start_minute: number; end_minute: number; rating: number | null }[]).map((r) => ({ ...r, below_floor: false }));
+  return { rows: altRows, head: altRows.length > 0 ? (alt === "household" ? "IPTV 셋톱 가구" : "IPTV 셋톱 2049") : null };
+}
+
 export async function loadIptvDayRows(channelCode: string, date: string): Promise<IptvDayRow[]> {
   const cfg = IPTV_DAY_CHANNELS[channelCode];
   if (!cfg) return [];
